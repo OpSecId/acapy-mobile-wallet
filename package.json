@@ -8,10 +8,11 @@
     "node": ">=22"
   },
   "scripts": {
+    "dev": "pnpm --filter @acapy-cloud-wallet/web codegen && pnpm --parallel --filter @acapy-cloud-wallet/server --filter @acapy-cloud-wallet/web run dev",
     "build": "pnpm -r run build",
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
-    "test": "pnpm -r run test",
+    "test": "pnpm -r --workspace-concurrency=1 run test",
     "storybook": "pnpm --filter @acapy-cloud-wallet/ui run storybook"
   }
 }

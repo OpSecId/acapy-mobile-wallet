@@ -6,7 +6,8 @@ ACA-Py agent. Each wallet user gets an ACA-Py subwallet; the server talks to
 ACA-Py's admin API and receives its webhooks, and the browser talks only to the
 server.
 
-> Status: early. Only the design system exists so far.
+> Status: early. The design system and an end-to-end stack check exist;
+> no wallet features yet.
 
 ## Planned architecture
 
@@ -25,9 +26,23 @@ per tenant, derived from one server secret.
 ## Repository layout
 
 ```
+apps/
+  server/   GraphQL API (Yoga + Pothos); talks to ACA-Py (not yet)
+  web/      React app (Vite + Apollo Client)
 packages/
-  ui/    design system: tokens, themes, components, Storybook
+  ui/       design system: tokens, themes, components, Storybook
 ```
+
+## Trusted documents
+
+The server runs only the GraphQL operations the web app was built with.
+GraphQL Code Generator writes `apps/web/src/gql/persisted-documents.json`
+(hash to operation text) and embeds each hash in its document. Apollo Client
+sends only the hash, for queries, mutations and subscriptions alike; the server
+rejects any request that carries query text or an unknown hash. Write
+operations with the generated `graphql()` function, then run
+`pnpm --filter @acapy-cloud-wallet/web codegen` (the `dev`, `build` and `test`
+scripts do this for you).
 
 ## Getting started
 
@@ -35,8 +50,9 @@ Requires Node 22 or later and pnpm 9.
 
 ```sh
 pnpm install
+pnpm dev              # server on :4000, web app on http://localhost:5173
 pnpm storybook        # component docs at http://localhost:6006
-pnpm test             # contrast check and accessibility tests
+pnpm test             # contrast, accessibility, server and end-to-end tests
 pnpm lint
 pnpm typecheck
 ```

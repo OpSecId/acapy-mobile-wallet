@@ -1,0 +1,30 @@
+"""An ISO 8601 date and time, in UTC."""
+scalar DateTime
+
+type Mutation {
+  sendTestEvent(message: String!): TestEvent!
+}
+
+type Query {
+  status: Status!
+}
+
+"""Basic information about the running server."""
+type Status {
+  name: String!
+  time: DateTime!
+  version: String!
+}
+
+type Subscription {
+  events: TestEvent!
+}
+
+"""
+A test event, sent through the same path that ACA-Py webhook events will use.
+"""
+type TestEvent {
+  createdAt: DateTime!
+  id: ID!
+  message: String!
+}
