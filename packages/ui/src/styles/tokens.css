@@ -1,0 +1,175 @@
+/*
+ * ACA-Py Cloud Wallet design tokens.
+ *
+ * Three layers:
+ *   1. Primitive palettes (--cw-orange-*, --cw-gray-*, ...): raw colour values.
+ *   2. Brand tokens (--cw-brand-*): accent, focus and font. A deployer
+ *      overrides these to rebrand, on :root or on any subtree.
+ *   3. Semantic tokens (--cw-bg, --cw-fg, ...): surfaces, text, borders and
+ *      status colours. Each picks a light and a dark value with light-dark().
+ *
+ * PLACEHOLDER: the ACA-Py identity (logo and orange accent, chosen in
+ * openwallet-foundation/acapy#3929) has no published colour values yet. The
+ * orange palette and font stack below are estimates. Replace them here when
+ * the official values are released; nothing else needs to change.
+ *
+ * scripts/check-contrast.mjs parses this file and checks every text and UI
+ * pairing against WCAG 2.2 AA in both themes. Run it after any change.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* 1. Primitive palettes ------------------------------------------------- */
+
+  /* PLACEHOLDER: estimated ACA-Py orange. 500 is the brand estimate. */
+  --cw-orange-50: #fff5ed;
+  --cw-orange-100: #ffe8d4;
+  --cw-orange-200: #ffcda8;
+  --cw-orange-300: #fdab72;
+  --cw-orange-400: #fb8a3e;
+  --cw-orange-500: #f26a1b;
+  --cw-orange-600: #d4520c;
+  --cw-orange-700: #ae3f0c;
+  --cw-orange-800: #8b3311;
+  --cw-orange-900: #722c12;
+  --cw-orange-950: #3e1406;
+
+  /* Cool neutral grey. */
+  --cw-gray-0: #ffffff;
+  --cw-gray-50: #f7f8fa;
+  --cw-gray-100: #eff1f5;
+  --cw-gray-200: #e1e5eb;
+  --cw-gray-300: #c9d0da;
+  --cw-gray-400: #949eae;
+  --cw-gray-500: #667185;
+  --cw-gray-600: #4b5466;
+  --cw-gray-700: #363d4c;
+  --cw-gray-800: #222834;
+  --cw-gray-850: #1a1f29;
+  --cw-gray-900: #12161e;
+  --cw-gray-950: #0a0d12;
+
+  --cw-green-50: #edfcf2;
+  --cw-green-300: #75e0a7;
+  --cw-green-600: #15803d;
+  --cw-green-700: #166534;
+  --cw-green-950: #052e16;
+
+  --cw-amber-50: #fffaeb;
+  --cw-amber-300: #fcd34d;
+  --cw-amber-700: #a15c07;
+  --cw-amber-800: #854a0e;
+  --cw-amber-950: #3b1c04;
+
+  --cw-red-50: #fef3f2;
+  --cw-red-300: #fda29b;
+  --cw-red-400: #f97066;
+  --cw-red-600: #d92d20;
+  --cw-red-700: #b42318;
+  --cw-red-950: #450a0a;
+
+  --cw-blue-50: #eff6ff;
+  --cw-blue-300: #93c5fd;
+  --cw-blue-700: #1d4ed8;
+  --cw-blue-950: #0b1f4d;
+
+  /* 2. Brand tokens (deployer overrides) ---------------------------------- */
+  /* Overriding these rebrands the app. Keep the contrast pairings in
+     scripts/check-contrast.mjs passing when you change them. */
+
+  --cw-brand-accent: light-dark(var(--cw-orange-700), var(--cw-orange-400));
+  --cw-brand-accent-hover: light-dark(var(--cw-orange-800), var(--cw-orange-300));
+  --cw-brand-accent-pressed: light-dark(var(--cw-orange-900), var(--cw-orange-200));
+  --cw-brand-on-accent: light-dark(var(--cw-gray-0), var(--cw-gray-950));
+  --cw-brand-accent-subtle: light-dark(var(--cw-orange-50), var(--cw-orange-950));
+  --cw-brand-accent-text: light-dark(var(--cw-orange-700), var(--cw-orange-300));
+  /* The full-strength brand colour, for logos and decoration only, never text. */
+  --cw-brand-mark: var(--cw-orange-500);
+
+  /* PLACEHOLDER: system font stack until the identity names a typeface. */
+  --cw-brand-font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --cw-brand-font-mono:
+    ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* 3. Semantic tokens ---------------------------------------------------- */
+
+  /* Surfaces */
+  --cw-bg: light-dark(var(--cw-gray-50), var(--cw-gray-950));
+  --cw-surface: light-dark(var(--cw-gray-0), var(--cw-gray-900));
+  --cw-surface-raised: light-dark(var(--cw-gray-0), var(--cw-gray-850));
+  --cw-surface-sunken: light-dark(var(--cw-gray-100), var(--cw-gray-950));
+  --cw-surface-hover: light-dark(var(--cw-gray-100), var(--cw-gray-800));
+  --cw-surface-pressed: light-dark(var(--cw-gray-200), var(--cw-gray-700));
+  --cw-overlay: light-dark(rgb(10 13 18 / 0.45), rgb(0 0 0 / 0.65));
+
+  /* Text */
+  --cw-fg: light-dark(var(--cw-gray-900), var(--cw-gray-50));
+  --cw-fg-muted: light-dark(var(--cw-gray-600), var(--cw-gray-400));
+  --cw-fg-disabled: light-dark(var(--cw-gray-400), var(--cw-gray-600));
+
+  /* Borders */
+  --cw-border: light-dark(var(--cw-gray-200), var(--cw-gray-800));
+  /* Input outlines and other borders that identify a control: 3:1 minimum. */
+  --cw-border-strong: light-dark(var(--cw-gray-500), var(--cw-gray-500));
+
+  /* Accent and focus colours are the --cw-brand-* tokens above, used
+     directly. An alias declared here would be resolved on :root, so a
+     deployer's override on a subtree would not reach it. */
+
+  /* Status */
+  --cw-success-subtle: light-dark(var(--cw-green-50), var(--cw-green-950));
+  --cw-success-text: light-dark(var(--cw-green-700), var(--cw-green-300));
+  --cw-success-solid: light-dark(var(--cw-green-600), var(--cw-green-300));
+
+  --cw-warning-subtle: light-dark(var(--cw-amber-50), var(--cw-amber-950));
+  --cw-warning-text: light-dark(var(--cw-amber-800), var(--cw-amber-300));
+  --cw-warning-solid: light-dark(var(--cw-amber-700), var(--cw-amber-300));
+
+  --cw-danger-subtle: light-dark(var(--cw-red-50), var(--cw-red-950));
+  --cw-danger-text: light-dark(var(--cw-red-700), var(--cw-red-300));
+  --cw-danger-solid: light-dark(var(--cw-red-700), var(--cw-red-400));
+  --cw-danger-solid-hover: light-dark(var(--cw-red-600), var(--cw-red-300));
+  --cw-on-danger: light-dark(var(--cw-gray-0), var(--cw-gray-950));
+
+  --cw-info-subtle: light-dark(var(--cw-blue-50), var(--cw-blue-950));
+  --cw-info-text: light-dark(var(--cw-blue-700), var(--cw-blue-300));
+
+  /* Elevation: dark surfaces lean on borders, so shadows stay subtle. */
+  --cw-shadow-1: 0 1px 2px rgb(10 13 18 / 0.06), 0 1px 3px rgb(10 13 18 / 0.1);
+  --cw-shadow-2: 0 4px 8px -2px rgb(10 13 18 / 0.1), 0 2px 4px -2px rgb(10 13 18 / 0.06);
+  --cw-shadow-3: 0 20px 24px -4px rgb(10 13 18 / 0.14), 0 8px 8px -4px rgb(10 13 18 / 0.06);
+
+  /* Motion */
+  --cw-duration-fast: 120ms;
+  --cw-duration-normal: 200ms;
+  --cw-duration-slow: 320ms;
+  --cw-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --cw-ease-enter: cubic-bezier(0, 0, 0, 1);
+  --cw-ease-exit: cubic-bezier(0.3, 0, 1, 1);
+}
+
+/*
+ * An explicit theme choice overrides the operating system preference. Set
+ * data-theme on <html> only. Tailwind compiles light-dark() into a fallback
+ * for older browsers (its targets predate Safari 17.5), and that fallback
+ * resolves the semantic tokens on :root, so a data-theme on a nested element
+ * would not switch them.
+ */
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --cw-duration-fast: 0ms;
+    --cw-duration-normal: 0ms;
+    --cw-duration-slow: 0ms;
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "acapy-cloud-wallet",
+  "private": true,
+  "description": "ACA-Py Cloud Wallet: a cloud wallet web app and controller for ACA-Py.",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "storybook": "pnpm --filter @acapy-cloud-wallet/ui run storybook"
+  }
+}

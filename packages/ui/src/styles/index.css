@@ -1,0 +1,5 @@
+/* Standalone stylesheet for Storybook and tests: Tailwind plus the theme. */
+@import "tailwindcss";
+@import "./theme.css";
+
+@source "../";

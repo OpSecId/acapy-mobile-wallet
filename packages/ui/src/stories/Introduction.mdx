@@ -1,0 +1,50 @@
+import {Meta} from '@storybook/addon-docs/blocks';
+
+<Meta title="Introduction" />
+
+# ACA-Py Cloud Wallet design system
+
+Tokens, themes and accessible React components for the ACA-Py Cloud Wallet,
+built on [React Aria Components](https://react-spectrum.adobe.com/react-aria/)
+and [Tailwind CSS](https://tailwindcss.com/).
+
+## Placeholder brand
+
+The ACA-Py identity (the three-arc logo and orange accent chosen in
+[openwallet-foundation/acapy#3929](https://github.com/openwallet-foundation/acapy/issues/3929))
+has no published colour values or files yet. The orange palette, font stack and
+logo mark here are **estimates**. They live in `src/styles/tokens.css` and
+`src/brand/PlaceholderLogo.tsx`; replacing them there updates everything.
+
+## Using the toolbar
+
+- **Theme**: light, dark, or follow the operating system.
+- **Brand**: the placeholder ACA-Py brand, or an example deployer rebrand that
+  shows theming reaching every component.
+- **Accessibility** panel: axe results for the current story.
+
+## Rules for contributors
+
+- Use semantic colour classes (`bg-surface`, `text-fg-muted`, `bg-accent`).
+  Tailwind's default palette is removed, so raw colours like `bg-gray-100`
+  do not exist.
+- Never put text on a colour that has not passed `pnpm test:contrast`.
+- Every interactive element needs an accessible name and a visible focus ring
+  (`data-focus-visible:focus-ring`).
+- Status is never shown by colour alone: badges always carry text.
+- Add a story for every new component and state. `pnpm test` runs axe on all
+  of them in both themes.
+
+## Themes
+
+Light and dark values live side by side in `src/styles/tokens.css`, written
+with `light-dark()`. Without a choice, the app follows the operating system.
+To force a theme, set `data-theme="light"` or `data-theme="dark"` on `<html>`
+(not on a nested element: the compiled CSS resolves themes at the root).
+
+## Rebranding
+
+Deployers override the `--cw-brand-*` tokens, on `:root` in CSS or with
+`<BrandProvider tokens={...}>` (which works on any subtree), and pass their app name and logo through
+`<BrandProvider brand={...}>`. Check the new colours with the contrast script
+before shipping them.
