@@ -2,14 +2,7 @@ import {afterEach, describe, expect, test} from 'vitest';
 import type {PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON} from '@simplewebauthn/server';
 import {SoftAuthenticator} from './support/softAuthenticator';
 import {createClient, ORIGIN, RP_ID, sha256Hex, startServer} from './support/harness';
-
-const ME = 'query Me { me { id displayName } }';
-const BEGIN_REG = 'mutation BeginRegistration($displayName: String!) { beginRegistration(displayName: $displayName) }';
-const FINISH_REG = 'mutation FinishRegistration($response: JSON!) { finishRegistration(response: $response) { id displayName } }';
-const BEGIN_SIGN_IN = 'mutation BeginSignIn { beginSignIn }';
-const FINISH_SIGN_IN = 'mutation FinishSignIn($response: JSON!) { finishSignIn(response: $response) { id displayName } }';
-const SIGN_OUT = 'mutation SignOut { signOut }';
-const DOCS = [ME, BEGIN_REG, FINISH_REG, BEGIN_SIGN_IN, FINISH_SIGN_IN, SIGN_OUT];
+import {BEGIN_REG, BEGIN_SIGN_IN, DOCS, FINISH_REG, FINISH_SIGN_IN, ME, register, SIGN_OUT} from './support/flows';
 
 let close: (() => Promise<unknown>) | undefined;
 afterEach(async () => {
@@ -23,11 +16,6 @@ async function setup(options?: Parameters<typeof startServer>[1]) {
   return {client: createClient(app.handler), authenticator: new SoftAuthenticator(ORIGIN, RP_ID), app};
 }
 
-async function register(client: ReturnType<typeof createClient>, authenticator: SoftAuthenticator, name = 'Alex') {
-  const begin = await client.call(BEGIN_REG, {displayName: name});
-  const options = begin.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON;
-  return client.call(FINISH_REG, {response: authenticator.register(options)});
-}
 
 describe('passkey registration', () => {
   test('creates an account, signs in, and me returns it', async () => {

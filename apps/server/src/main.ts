@@ -23,10 +23,14 @@ if(config.store.uri.startsWith('sqlite://') && !config.store.uri.includes(':memo
 }
 const store = await openStore(config.store);
 const persistedDocuments = loadManifest(config.persistedDocumentsPath);
-const {handler} = createApp({persistedDocuments, store, auth: config.auth, secureCookies: config.secureCookies});
+const {handler} = createApp({
+  persistedDocuments, store, auth: config.auth, acapy: config.acapy, webhooks: config.webhooks,
+  secureCookies: config.secureCookies
+});
 
 createServer(handler).listen(config.port, config.host, () => {
   console.log(
     `ACA-Py Cloud Wallet server on http://${config.host}:${config.port}/graphql ` +
-    `(${Object.keys(persistedDocuments).length} trusted documents, passkeys for ${config.auth.origin})`);
+    `(${Object.keys(persistedDocuments).length} trusted documents, passkeys for ${config.auth.origin}, ` +
+    `agent at ${config.acapy.adminUrl})`);
 });

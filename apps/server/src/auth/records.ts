@@ -3,7 +3,8 @@ export const CATEGORY = {
   account: 'account',
   passkey: 'passkey',
   session: 'session',
-  ceremony: 'ceremony'
+  ceremony: 'ceremony',
+  tenant: 'tenant'
 } as const;
 
 /** A wallet user. Entry name: the account ID. */
@@ -34,6 +35,17 @@ export interface SessionRecord {
   accountId: string;
   createdAt: string;
   lastSeenAt: string;
+  /** The tenant's ACA-Py bearer token. Never sent to the browser. */
+  tenantToken: string;
+}
+
+/** An account's ACA-Py subwallet. Entry name: the account ID. Tag: walletId. */
+export interface TenantRecord {
+  accountId: string;
+  walletId: string;
+  /** The subwallet key. Askar encrypts it at rest with the rest of the store. */
+  walletKey: string;
+  createdAt: string;
 }
 
 /**

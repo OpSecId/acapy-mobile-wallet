@@ -8,13 +8,15 @@
   "exports": {
     ".": "./src/app.ts",
     "./store": "./src/store.ts",
-    "./testing": "./test/support/softAuthenticator.ts"
+    "./testing": "./test/support/softAuthenticator.ts",
+    "./testing/acapy": "./test/support/fakeAcapy.ts"
   },
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "tsx --env-file-if-exists=../../.env src/main.ts",
     "schema": "tsx scripts/print-schema.ts",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
     "setup-env": "tsx scripts/setup-env.ts"

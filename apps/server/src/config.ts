@@ -29,6 +29,15 @@ export function loadConfig() {
       sessionTtlMs: Number(process.env.CLOUD_WALLET_SESSION_TTL_DAYS ?? 30) * 24 * 60 * 60 * 1000,
       ceremonyTtlMs: 5 * 60 * 1000
     },
+    acapy: {
+      adminUrl: process.env.CLOUD_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
+      adminApiKey: required('CLOUD_WALLET_ACAPY_ADMIN_API_KEY'),
+      walletLabel: process.env.CLOUD_WALLET_WALLET_LABEL ?? 'ACA-Py Cloud Wallet'
+    },
+    webhooks: {
+      secret: required('CLOUD_WALLET_WEBHOOK_SECRET'),
+      baseUrl: process.env.CLOUD_WALLET_WEBHOOK_BASE_URL ?? 'http://host.docker.internal:4000'
+    },
     secureCookies: origin.startsWith('https://')
   };
 }

@@ -8,6 +8,7 @@ import {gql} from '@apollo/client';
 import {createApp} from '@acapy-cloud-wallet/server';
 import {generateStoreKey, openStore} from '@acapy-cloud-wallet/server/store';
 import {SoftAuthenticator} from '@acapy-cloud-wallet/server/testing';
+import {createFakeAcapy, FAKE_ADMIN_KEY, FAKE_ADMIN_URL} from '@acapy-cloud-wallet/server/testing/acapy';
 import type {
   PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON
 } from '@simplewebauthn/browser';
@@ -33,6 +34,8 @@ async function setup() {
     persistedDocuments: manifest,
     store,
     auth: {rpId: 'localhost', rpName: 'Test', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
+    acapy: {adminUrl: FAKE_ADMIN_URL, adminApiKey: FAKE_ADMIN_KEY, walletLabel: 'Test', fetch: createFakeAcapy().fetch},
+    webhooks: {secret: 'test-webhook-secret', baseUrl: 'http://wallet.test'},
     secureCookies: false,
     logging: false
   });

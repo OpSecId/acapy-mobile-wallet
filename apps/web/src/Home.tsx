@@ -1,5 +1,6 @@
-import {AppShell, Button, EmptyState, type NavItem} from '@acapy-cloud-wallet/ui';
-import {Inbox, Wallet} from 'lucide-react';
+import {AppShell, Button, type NavItem} from '@acapy-cloud-wallet/ui';
+import {Wallet} from 'lucide-react';
+import {ActivityFeed} from './ActivityFeed';
 import type {MeQuery} from './gql/graphql';
 import type {useAuth} from './useAuth';
 
@@ -7,7 +8,7 @@ const NAV: NavItem[] = [{id: 'credentials', label: 'Credentials', icon: <Wallet 
 
 type Account = NonNullable<MeQuery['me']>;
 
-/** Signed-in screen. Placeholder until the wallet flows arrive. */
+/** Signed-in screen: for now, the live feed of agent events. */
 export function Home({account, auth}: {account: Account; auth: ReturnType<typeof useAuth>}) {
   return (
     <AppShell
@@ -19,11 +20,7 @@ export function Home({account, auth}: {account: Account; auth: ReturnType<typeof
         </Button>
       }>
       <p className="mb-6 text-base text-fg-muted">Signed in as <span className="font-medium text-fg">{account.displayName}</span></p>
-      <EmptyState
-        icon={<Inbox size={28} />}
-        title="Your wallet is ready"
-        description="Connecting to issuers and receiving credentials comes next."
-      />
+      <ActivityFeed />
       {auth.error && <p role="alert" className="mt-4 text-center text-sm text-danger-text">{auth.error}</p>}
     </AppShell>
   );

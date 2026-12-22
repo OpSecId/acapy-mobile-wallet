@@ -1,0 +1,29 @@
+# Local ACA-Py agent for development: pnpm acapy:up / pnpm acapy:down.
+# Reads secrets from the repository's .env (created by pnpm setup:env).
+name: acapy-cloud-wallet-dev
+
+services:
+  acapy:
+    image: ghcr.io/openwallet-foundation/acapy-agent:py3.13-1.6.3
+    command: start --arg-file /config/acapy-dev.yml
+    environment:
+      ACAPY_ADMIN_API_KEY: ${CLOUD_WALLET_ACAPY_ADMIN_API_KEY:?run pnpm setup:env}
+      ACAPY_WALLET_KEY: ${ACAPY_DEV_WALLET_KEY:?run pnpm setup:env}
+      ACAPY_MULTITENANT_JWT_SECRET: ${ACAPY_DEV_JWT_SECRET:?run pnpm setup:env}
+    volumes:
+      - ./acapy-dev.yml:/config/acapy-dev.yml:ro
+      - acapy-data:/home/aries/.acapy_agent
+    ports:
+      - 127.0.0.1:8020:8020 # admin API
+      - 127.0.0.1:8030:8030 # DIDComm inbound
+    # Lets the agent reach the wallet server on the host for webhooks.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8020/status/ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  acapy-data:

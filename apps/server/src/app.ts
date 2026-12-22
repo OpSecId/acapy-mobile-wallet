@@ -2,7 +2,11 @@ import {useCSRFPrevention} from '@graphql-yoga/plugin-csrf-prevention';
 import {usePersistedOperations} from '@graphql-yoga/plugin-persisted-operations';
 import {createServerAdapter} from '@whatwg-node/server';
 import {createYoga} from 'graphql-yoga';
+import {AcapyAdmin} from './acapy/AcapyAdmin';
+import {TenantService} from './acapy/TenantService';
 import {AuthService, type AuthSettings} from './auth/AuthService';
+import {createEventBus} from './events/bus';
+import {createWebhookHandler} from './events/webhooks';
 import {readCookie, ResponseCookies} from './http/cookies';
 import {schema, type Context, type CookieSettings} from './schema';
 import type {Store} from './store';
@@ -15,18 +19,44 @@ export interface AppOptions {
   persistedDocuments: Record<string, string>;
   store: Store;
   auth: AuthSettings;
+  acapy: {
+    adminUrl: string;
+    adminApiKey: string;
+    /** Label for new subwallets. */
+    walletLabel: string;
+    /** Test hook: the fetch used for ACA-Py calls. */
+    fetch?: typeof fetch;
+  };
+  webhooks: {
+    /** Master secret each tenant's webhook key derives from. */
+    secret: string;
+    /** This server's base URL as the agent reaches it. */
+    baseUrl: string;
+  };
   /** Send cookies with Secure and the __Host- prefix. Off only for local http. */
   secureCookies: boolean;
   /** Yoga's request logging. Defaults to on; tests turn it off. */
   logging?: boolean;
 }
 
+const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_]+)\/?$/;
+
 /**
- * The HTTP handler: GraphQL at /graphql, running only trusted documents.
- * Webhooks from ACA-Py will be served next to it.
+ * The HTTP handler: GraphQL at /graphql, running only trusted documents, and
+ * ACA-Py webhooks at /webhooks/topic/{topic}/.
  */
-export function createApp({persistedDocuments, store, auth: authSettings, secureCookies, logging = true}: AppOptions) {
-  const auth = new AuthService(store, authSettings);
+export function createApp({
+  persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, secureCookies, logging = true
+}: AppOptions) {
+  const acapy = new AcapyAdmin({
+    adminUrl: acapySettings.adminUrl, apiKey: acapySettings.adminApiKey, fetch: acapySettings.fetch
+  });
+  const tenants = new TenantService(store, acapy, {
+    label: acapySettings.walletLabel, webhookBaseUrl: webhooks.baseUrl, webhookSecret: webhooks.secret
+  });
+  const auth = new AuthService(store, authSettings, tenants);
+  const events = createEventBus();
+  const handleWebhook = createWebhookHandler({secret: webhooks.secret, events});
   const prefix = secureCookies ? '__Host-' : '';
   const cookieSettings: CookieSettings = {
     sessionName: `${prefix}cw_session`,
@@ -43,9 +73,12 @@ export function createApp({persistedDocuments, store, auth: authSettings, secure
     logging,
     context: async ({request, cookies}) => {
       const sessionToken = readCookie(request, cookieSettings.sessionName);
+      const session = await auth.resolveSession(sessionToken);
       return {
         auth,
-        account: await auth.resolveSession(sessionToken),
+        account: session?.account ?? null,
+        session,
+        events,
         sessionToken,
         ceremonyToken: readCookie(request, cookieSettings.ceremonyName),
         cookies,
@@ -70,10 +103,14 @@ export function createApp({persistedDocuments, store, auth: authSettings, secure
       cookies.applyTo(response.headers);
       return response;
     }
+    const webhook = WEBHOOK_PATH.exec(pathname);
+    if(webhook) {
+      return handleWebhook(request, webhook[1]!);
+    }
     return new Response('Not found', {status: 404});
   });
 
-  return {handler, auth};
+  return {handler, auth, tenants, events};
 }
 
 export type App = ReturnType<typeof createApp>;

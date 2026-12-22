@@ -47,3 +47,14 @@ export const SignOutMutation = graphql(`
     signOut
   }
 `);
+
+export const WalletEventsSubscription = graphql(`
+  subscription WalletEvents {
+    walletEvents {
+      topic
+      state
+      recordId
+      receivedAt
+    }
+  }
+`);

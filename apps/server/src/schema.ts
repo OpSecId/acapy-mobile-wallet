@@ -1,8 +1,9 @@
 import SchemaBuilder from '@pothos/core';
 import type {AuthenticationResponseJSON, RegistrationResponseJSON} from '@simplewebauthn/server';
 import {GraphQLError} from 'graphql';
-import {authError, type AuthService} from './auth/AuthService';
+import {authError, type AuthService, type ResolvedSession} from './auth/AuthService';
 import type {AccountRecord} from './auth/records';
+import type {EventBus, WalletEvent} from './events/bus';
 import type {ResponseCookies} from './http/cookies';
 
 export interface CookieSettings {
@@ -17,6 +18,9 @@ export interface Context {
   auth: AuthService;
   /** The signed-in account, or null. */
   account: AccountRecord | null;
+  /** The signed-in session with its ACA-Py tenant, or null. */
+  session: ResolvedSession | null;
+  events: EventBus;
   sessionToken?: string;
   ceremonyToken?: string;
   cookies: ResponseCookies;
@@ -56,6 +60,16 @@ const AccountRef = builder.objectRef<AccountRecord>('Account').implement({
     id: t.exposeID('id'),
     displayName: t.exposeString('displayName'),
     createdAt: t.expose('createdAt', {type: 'DateTime'})
+  })
+});
+
+const WalletEventRef = builder.objectRef<WalletEvent>('WalletEvent').implement({
+  description: 'An event from the ACA-Py agent for the signed-in wallet.',
+  fields: t => ({
+    topic: t.exposeString('topic', {description: 'The webhook topic, such as connections or out_of_band.'}),
+    state: t.exposeString('state', {nullable: true, description: 'The record\'s new state, when it has one.'}),
+    recordId: t.exposeString('recordId', {nullable: true, description: 'The ID of the record that changed.'}),
+    receivedAt: t.expose('receivedAt', {type: 'DateTime'})
   })
 });
 
@@ -146,6 +160,22 @@ builder.mutationType({
         ctx.cookies.clear(ctx.cookieSettings.sessionName, {secure: ctx.cookieSettings.secure});
         return true;
       }
+    })
+  })
+});
+
+builder.subscriptionType({
+  fields: t => ({
+    walletEvents: t.field({
+      type: WalletEventRef,
+      description: 'Events from the agent for the signed-in wallet, as they arrive.',
+      subscribe: (_root, _args, {session, events}) => {
+        if(!session) {
+          throw authError('Not signed in.');
+        }
+        return events.subscribe('wallet-event', session.tenant.walletId);
+      },
+      resolve: event => event
     })
   })
 });

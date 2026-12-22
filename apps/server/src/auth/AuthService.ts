@@ -5,8 +5,11 @@ import {
 } from '@simplewebauthn/server';
 import {GraphQLError} from 'graphql';
 import {randomBytes, randomUUID} from 'node:crypto';
+import type {TenantService} from '../acapy/TenantService';
 import {inTransaction, withSession, type Store} from '../store';
-import {CATEGORY, type AccountRecord, type CeremonyRecord, type PasskeyRecord, type SessionRecord} from './records';
+import {
+  CATEGORY, type AccountRecord, type CeremonyRecord, type PasskeyRecord, type SessionRecord, type TenantRecord
+} from './records';
 import {newToken, tokenId} from './tokens';
 
 export interface AuthSettings {
@@ -25,6 +28,13 @@ export interface StartedSession {
   account: AccountRecord;
 }
 
+/** What a valid session cookie resolves to. */
+export interface ResolvedSession {
+  account: AccountRecord;
+  tenant: TenantRecord;
+  tenantToken: string;
+}
+
 export function authError(message: string, code = 'UNAUTHENTICATED'): GraphQLError {
   return new GraphQLError(message, {extensions: {code}});
 }
@@ -36,7 +46,11 @@ const now = () => new Date().toISOString();
  * cookie tokens are stored. Ceremonies are single-use and expire.
  */
 export class AuthService {
-  constructor(private readonly store: Store, private readonly settings: AuthSettings) {}
+  constructor(
+    private readonly store: Store,
+    private readonly settings: AuthSettings,
+    private readonly tenants: TenantService
+  ) {}
 
   /** Starts creating an account. Returns options for the browser and a ceremony token for a cookie. */
   async beginRegistration(displayName: string):
@@ -96,13 +110,25 @@ export class AuthService {
       backedUp: info.credentialBackedUp,
       createdAt: account.createdAt
     };
-    await inTransaction(this.store, async session => {
-      await session.insert({category: CATEGORY.account, name: account.id, value: {...account}});
-      await session.insert({
-        category: CATEGORY.passkey, name: passkey.credentialId, value: {...passkey}, tags: {accountId: account.id}
+    // Create the ACA-Py subwallet first: if that fails, no account exists and
+    // the user can simply try again.
+    const tenant = await this.tenants.provision(account.id);
+    try {
+      await inTransaction(this.store, async session => {
+        await session.insert({category: CATEGORY.account, name: account.id, value: {...account}});
+        await session.insert({
+          category: CATEGORY.passkey, name: passkey.credentialId, value: {...passkey}, tags: {accountId: account.id}
+        });
+        await session.insert({
+          category: CATEGORY.tenant, name: account.id, value: {...tenant.record},
+          tags: {walletId: tenant.record.walletId}
+        });
       });
-    });
-    return {token: await this.createSession(account.id), account};
+    } catch(error) {
+      await this.tenants.discard(tenant);
+      throw error;
+    }
+    return {token: await this.createSession(account.id, tenant.token), account};
   }
 
   /** Starts a sign-in. Any of the user's passkeys for this site can answer. */
@@ -163,14 +189,18 @@ export class AuthService {
     await withSession(this.store, session => session.replace({
       category: CATEGORY.passkey, name: passkey.credentialId, value: {...updated}, tags: {accountId: account.id}
     }));
-    return {token: await this.createSession(account.id), account};
+    const tenant = await this.tenants.forAccount(account.id);
+    if(!tenant) {
+      throw authError('This account has no wallet.', 'INTERNAL_SERVER_ERROR');
+    }
+    return {token: await this.createSession(account.id, await this.tenants.newToken(tenant)), account};
   }
 
   /**
    * The account for a session cookie, or null. Extends the session's expiry
    * when it was last extended more than an hour ago.
    */
-  async resolveSession(token: string | undefined): Promise<AccountRecord | null> {
+  async resolveSession(token: string | undefined): Promise<ResolvedSession | null> {
     if(!token) {
       return null;
     }
@@ -182,7 +212,8 @@ export class AuthService {
       }
       const record = entry.value as unknown as SessionRecord;
       const account = await session.fetch({category: CATEGORY.account, name: record.accountId, isJson: true});
-      if(!account) {
+      const tenant = await session.fetch({category: CATEGORY.tenant, name: record.accountId, isJson: true});
+      if(!account || !tenant) {
         return null;
       }
       if(Date.now() - Date.parse(record.lastSeenAt) > 60 * 60 * 1000) {
@@ -191,7 +222,25 @@ export class AuthService {
           expiryMs: this.settings.sessionTtlMs
         });
       }
-      return account.value as unknown as AccountRecord;
+      return {
+        account: account.value as unknown as AccountRecord,
+        tenant: tenant.value as unknown as TenantRecord,
+        tenantToken: record.tenantToken
+      };
+    });
+  }
+
+  /** Replaces the tenant token stored in a session, after a refresh. */
+  async saveTenantToken(token: string, tenantToken: string): Promise<void> {
+    await withSession(this.store, async session => {
+      const name = tokenId(token);
+      const entry = await session.fetch({category: CATEGORY.session, name, isJson: true});
+      if(entry) {
+        await session.replace({
+          category: CATEGORY.session, name, value: {...(entry.value as object), tenantToken},
+          expiryMs: this.settings.sessionTtlMs
+        });
+      }
     });
   }
 
@@ -207,9 +256,9 @@ export class AuthService {
     });
   }
 
-  private async createSession(accountId: string): Promise<string> {
+  private async createSession(accountId: string, tenantToken: string): Promise<string> {
     const token = newToken();
-    const record: SessionRecord = {accountId, createdAt: now(), lastSeenAt: now()};
+    const record: SessionRecord = {accountId, createdAt: now(), lastSeenAt: now(), tenantToken};
     await withSession(this.store, session => session.insert({
       category: CATEGORY.session, name: tokenId(token), value: {...record}, expiryMs: this.settings.sessionTtlMs
     }));

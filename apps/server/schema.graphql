@@ -36,3 +36,22 @@ type Query {
   """The signed-in account, or null when signed out."""
   me: Account
 }
+
+type Subscription {
+  """Events from the agent for the signed-in wallet, as they arrive."""
+  walletEvents: WalletEvent!
+}
+
+"""An event from the ACA-Py agent for the signed-in wallet."""
+type WalletEvent {
+  receivedAt: DateTime!
+
+  """The ID of the record that changed."""
+  recordId: String
+
+  """The record's new state, when it has one."""
+  state: String
+
+  """The webhook topic, such as connections or out_of_band."""
+  topic: String!
+}

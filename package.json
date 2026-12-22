@@ -9,11 +9,15 @@
   },
   "scripts": {
     "setup:env": "pnpm --filter @acapy-cloud-wallet/server run setup-env",
+    "acapy:up": "docker compose -f docker/compose.dev.yml --env-file .env up -d --wait",
+    "acapy:down": "docker compose -f docker/compose.dev.yml --env-file .env down",
+    "acapy:logs": "docker compose -f docker/compose.dev.yml --env-file .env logs -f acapy",
     "dev": "pnpm --filter @acapy-cloud-wallet/web codegen && pnpm --parallel --filter @acapy-cloud-wallet/server --filter @acapy-cloud-wallet/web run dev",
     "build": "pnpm -r run build",
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r --workspace-concurrency=1 run test",
+    "test:integration": "pnpm --filter @acapy-cloud-wallet/server test:integration",
     "storybook": "pnpm --filter @acapy-cloud-wallet/ui run storybook"
   }
 }

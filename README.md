@@ -6,8 +6,8 @@ ACA-Py agent. Each wallet user gets an ACA-Py subwallet; the server talks to
 ACA-Py's admin API and receives its webhooks, and the browser talks only to the
 server.
 
-> Status: early. Passkey accounts and sessions work; ACA-Py integration and
-> wallet features are next.
+> Status: early. Passkey accounts, ACA-Py subwallets and live agent events
+> work; wallet features are next.
 
 ## Planned architecture
 
@@ -27,7 +27,8 @@ per tenant, derived from one server secret.
 
 ```
 apps/
-  server/   GraphQL API (Yoga + Pothos); talks to ACA-Py (not yet)
+  server/   GraphQL API (Yoga + Pothos); talks to ACA-Py
+docker/     development ACA-Py agent (Docker Compose)
   web/      React app (Vite + Apollo Client)
 packages/
   ui/       design system: tokens, themes, components, Storybook
@@ -43,6 +44,22 @@ holds an HttpOnly, SameSite=Strict cookie. Open the app at
 
 The server's Askar store (SQLite in development, Postgres by URI in production)
 is encrypted with `CLOUD_WALLET_STORE_KEY`. Losing that key loses the store.
+
+## ACA-Py tenants and webhooks
+
+Registering an account creates an ACA-Py subwallet for it, in managed key mode
+so the agent can handle messages while the user is away. The server generates
+the subwallet's key and keeps it in the Askar store. At sign-in the server
+fetches a tenant token and keeps it in the server-side session only; if ACA-Py
+rejects it, the server fetches a new one and retries once.
+
+Each subwallet's webhook URL is `{CLOUD_WALLET_WEBHOOK_BASE_URL}/webhooks#{key}`,
+where the key is an HMAC of the wallet ID under `CLOUD_WALLET_WEBHOOK_SECRET`.
+ACA-Py sends the key back as `X-API-Key` with each webhook to
+`/webhooks/topic/{topic}/`, and the server checks it against `X-Wallet-Id`, so
+a leaked key exposes one tenant only and the admin API key never leaves the
+server. Accepted events reach that tenant's open apps through the
+`walletEvents` subscription, as a topic, a state and a record ID.
 
 ## Trusted documents
 
@@ -62,12 +79,19 @@ Requires Node 22 or later and pnpm 9.
 ```sh
 pnpm install
 pnpm setup:env        # creates .env with fresh development secrets
+pnpm acapy:up         # development ACA-Py agent (Docker), admin API on :8020
 pnpm dev              # server on :4000, web app on http://localhost:5173
 pnpm storybook        # component docs at http://localhost:6006
 pnpm test             # contrast, accessibility, server and end-to-end tests
+pnpm test:integration # server against the development agent (needs acapy:up)
 pnpm lint
 pnpm typecheck
 ```
+
+`pnpm setup:env` fills in any empty value from `.env.example` and never
+changes values already set. The development agent runs multi-tenant with no
+ledger and reaches the server at `host.docker.internal:4000`. Stop it with
+`pnpm acapy:down`; its wallet data stays in a Docker volume.
 
 ## Design system
 
