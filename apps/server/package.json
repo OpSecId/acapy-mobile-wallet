@@ -6,19 +6,27 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/app.ts"
+    ".": "./src/app.ts",
+    "./store": "./src/store.ts",
+    "./testing": "./test/support/softAuthenticator.ts"
   },
   "scripts": {
-    "dev": "tsx watch src/main.ts",
-    "start": "tsx src/main.ts",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "start": "tsx --env-file-if-exists=../../.env src/main.ts",
     "schema": "tsx scripts/print-schema.ts",
     "test": "vitest run",
     "lint": "eslint .",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "setup-env": "tsx scripts/setup-env.ts"
   },
   "dependencies": {
+    "@graphql-yoga/plugin-csrf-prevention": "^4.2.0",
     "@graphql-yoga/plugin-persisted-operations": "^4.2.0",
+    "@openwallet-foundation/askar-nodejs": "^0.7.1",
+    "@openwallet-foundation/askar-shared": "^0.7.1",
     "@pothos/core": "^4.18.1",
+    "@simplewebauthn/server": "^14.2.1",
+    "@whatwg-node/server": "^0.13.3",
     "graphql": "^17.1.0",
     "graphql-yoga": "^6.2.0"
   },

@@ -6,8 +6,8 @@ ACA-Py agent. Each wallet user gets an ACA-Py subwallet; the server talks to
 ACA-Py's admin API and receives its webhooks, and the browser talks only to the
 server.
 
-> Status: early. The design system and an end-to-end stack check exist;
-> no wallet features yet.
+> Status: early. Passkey accounts and sessions work; ACA-Py integration and
+> wallet features are next.
 
 ## Planned architecture
 
@@ -33,6 +33,17 @@ packages/
   ui/       design system: tokens, themes, components, Storybook
 ```
 
+## Accounts and sessions
+
+Users sign in with a passkey only: no passwords and no usernames. Passkeys are
+discoverable, so the browser offers the right one without the app remembering
+who the user is. Sessions live on the server, in the Askar store; the browser
+holds an HttpOnly, SameSite=Strict cookie. Open the app at
+`http://localhost:5173` (not `127.0.0.1`): passkeys are bound to the hostname.
+
+The server's Askar store (SQLite in development, Postgres by URI in production)
+is encrypted with `CLOUD_WALLET_STORE_KEY`. Losing that key loses the store.
+
 ## Trusted documents
 
 The server runs only the GraphQL operations the web app was built with.
@@ -50,6 +61,7 @@ Requires Node 22 or later and pnpm 9.
 
 ```sh
 pnpm install
+pnpm setup:env        # creates .env with fresh development secrets
 pnpm dev              # server on :4000, web app on http://localhost:5173
 pnpm storybook        # component docs at http://localhost:6006
 pnpm test             # contrast, accessibility, server and end-to-end tests

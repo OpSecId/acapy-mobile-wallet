@@ -1,27 +1,40 @@
 import SchemaBuilder from '@pothos/core';
+import type {AuthenticationResponseJSON, RegistrationResponseJSON} from '@simplewebauthn/server';
 import {GraphQLError} from 'graphql';
-import {randomUUID} from 'node:crypto';
-import type {EventBus, TestEvent} from './events';
+import {authError, type AuthService} from './auth/AuthService';
+import type {AccountRecord} from './auth/records';
+import type {ResponseCookies} from './http/cookies';
 
-export interface Context {
-  events: EventBus;
+export interface CookieSettings {
+  sessionName: string;
+  ceremonyName: string;
+  secure: boolean;
+  sessionMaxAgeSeconds: number;
+  ceremonyMaxAgeSeconds: number;
 }
 
-interface Status {
-  name: string;
-  version: string;
-  time: Date;
+export interface Context {
+  auth: AuthService;
+  /** The signed-in account, or null. */
+  account: AccountRecord | null;
+  sessionToken?: string;
+  ceremonyToken?: string;
+  cookies: ResponseCookies;
+  cookieSettings: CookieSettings;
 }
 
 const builder = new SchemaBuilder<{
   Context: Context;
   DefaultFieldNullability: false;
-  Scalars: {DateTime: {Input: Date; Output: Date}};
+  Scalars: {
+    DateTime: {Input: Date; Output: Date | string};
+    JSON: {Input: unknown; Output: unknown};
+  };
 }>({defaultFieldNullability: false});
 
 builder.scalarType('DateTime', {
   description: 'An ISO 8601 date and time, in UTC.',
-  serialize: value => value.toISOString(),
+  serialize: value => (typeof value === 'string' ? new Date(value) : value).toISOString(),
   parseValue: value => {
     const date = new Date(String(value));
     if(Number.isNaN(date.getTime())) {
@@ -31,58 +44,108 @@ builder.scalarType('DateTime', {
   }
 });
 
-const StatusRef = builder.objectRef<Status>('Status').implement({
-  description: 'Basic information about the running server.',
-  fields: t => ({
-    name: t.exposeString('name'),
-    version: t.exposeString('version'),
-    time: t.expose('time', {type: 'DateTime'})
-  })
+builder.scalarType('JSON', {
+  description: 'A JSON value: WebAuthn options and responses, passed through unchanged.',
+  serialize: value => value,
+  parseValue: value => value
 });
 
-const TestEventRef = builder.objectRef<TestEvent>('TestEvent').implement({
-  description: 'A test event, sent through the same path that ACA-Py webhook events will use.',
+const AccountRef = builder.objectRef<AccountRecord>('Account').implement({
+  description: 'A wallet user.',
   fields: t => ({
     id: t.exposeID('id'),
-    message: t.exposeString('message'),
+    displayName: t.exposeString('displayName'),
     createdAt: t.expose('createdAt', {type: 'DateTime'})
   })
 });
 
+/** Checks the outline of a WebAuthn response from the browser. */
+function credentialResponse<T>(value: unknown): T {
+  const ok = typeof value === 'object' && value !== null &&
+    typeof (value as {id?: unknown}).id === 'string' &&
+    typeof (value as {response?: unknown}).response === 'object';
+  if(!ok) {
+    throw new GraphQLError('Malformed passkey response.', {extensions: {code: 'BAD_USER_INPUT'}});
+  }
+  return value as T;
+}
+
+function signIn(ctx: Context, token: string): void {
+  const {cookies, cookieSettings: c} = ctx;
+  cookies.set(c.sessionName, token, {maxAgeSeconds: c.sessionMaxAgeSeconds, secure: c.secure});
+  cookies.clear(c.ceremonyName, {secure: c.secure});
+}
+
+function startCeremony(ctx: Context, token: string): void {
+  const {cookies, cookieSettings: c} = ctx;
+  cookies.set(c.ceremonyName, token, {maxAgeSeconds: c.ceremonyMaxAgeSeconds, secure: c.secure});
+}
+
 builder.queryType({
   fields: t => ({
-    status: t.field({
-      type: StatusRef,
-      resolve: () => ({name: 'ACA-Py Cloud Wallet', version: '0.0.0', time: new Date()})
+    me: t.field({
+      type: AccountRef,
+      nullable: true,
+      description: 'The signed-in account, or null when signed out.',
+      resolve: (_root, _args, {account}) => account
     })
   })
 });
 
 builder.mutationType({
   fields: t => ({
-    sendTestEvent: t.field({
-      type: TestEventRef,
-      args: {message: t.arg.string({required: true})},
-      resolve: (_root, {message}, {events}) => {
-        if(message.length === 0 || message.length > 200) {
-          throw new GraphQLError('The message must be 1 to 200 characters.', {
-            extensions: {code: 'BAD_USER_INPUT'}
-          });
-        }
-        const event: TestEvent = {id: randomUUID(), message, createdAt: new Date()};
-        events.publish('test-event', event);
-        return event;
+    beginRegistration: t.field({
+      type: 'JSON',
+      description: 'Starts creating an account with a new passkey. Returns WebAuthn creation options.',
+      args: {displayName: t.arg.string({required: true})},
+      resolve: async (_root, {displayName}, ctx) => {
+        const {options, ceremonyToken} = await ctx.auth.beginRegistration(displayName);
+        startCeremony(ctx, ceremonyToken);
+        return options;
       }
-    })
-  })
-});
-
-builder.subscriptionType({
-  fields: t => ({
-    events: t.field({
-      type: TestEventRef,
-      subscribe: (_root, _args, {events}) => events.subscribe('test-event'),
-      resolve: event => event
+    }),
+    finishRegistration: t.field({
+      type: AccountRef,
+      description: 'Verifies the new passkey, creates the account and signs in.',
+      args: {response: t.arg({type: 'JSON', required: true})},
+      resolve: async (_root, {response}, ctx) => {
+        const {token, account} = await ctx.auth.finishRegistration(
+          ctx.ceremonyToken, credentialResponse<RegistrationResponseJSON>(response));
+        signIn(ctx, token);
+        return account;
+      }
+    }),
+    beginSignIn: t.field({
+      type: 'JSON',
+      description: 'Starts signing in with a passkey. Returns WebAuthn request options.',
+      resolve: async (_root, _args, ctx) => {
+        const {options, ceremonyToken} = await ctx.auth.beginSignIn();
+        startCeremony(ctx, ceremonyToken);
+        return options;
+      }
+    }),
+    finishSignIn: t.field({
+      type: AccountRef,
+      description: 'Verifies the passkey and signs in.',
+      args: {response: t.arg({type: 'JSON', required: true})},
+      resolve: async (_root, {response}, ctx) => {
+        const {token, account} = await ctx.auth.finishSignIn(
+          ctx.ceremonyToken, credentialResponse<AuthenticationResponseJSON>(response));
+        signIn(ctx, token);
+        return account;
+      }
+    }),
+    signOut: t.field({
+      type: 'Boolean',
+      description: 'Ends this browser\'s session.',
+      resolve: async (_root, _args, ctx) => {
+        if(!ctx.account) {
+          throw authError('Not signed in.');
+        }
+        await ctx.auth.endSession(ctx.sessionToken);
+        ctx.cookies.clear(ctx.cookieSettings.sessionName, {secure: ctx.cookieSettings.secure});
+        return true;
+      }
     })
   })
 });

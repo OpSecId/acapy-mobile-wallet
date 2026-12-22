@@ -1,31 +1,49 @@
 import {graphql} from './gql';
 
-export const StatusQuery = graphql(`
-  query Status {
-    status {
-      name
-      version
-      time
-    }
-  }
-`);
-
-export const SendTestEventMutation = graphql(`
-  mutation SendTestEvent($message: String!) {
-    sendTestEvent(message: $message) {
+export const MeQuery = graphql(`
+  query Me {
+    me {
       id
-      message
+      displayName
       createdAt
     }
   }
 `);
 
-export const EventsSubscription = graphql(`
-  subscription Events {
-    events {
+export const BeginRegistrationMutation = graphql(`
+  mutation BeginRegistration($displayName: String!) {
+    beginRegistration(displayName: $displayName)
+  }
+`);
+
+export const FinishRegistrationMutation = graphql(`
+  mutation FinishRegistration($response: JSON!) {
+    finishRegistration(response: $response) {
       id
-      message
+      displayName
       createdAt
     }
+  }
+`);
+
+export const BeginSignInMutation = graphql(`
+  mutation BeginSignIn {
+    beginSignIn
+  }
+`);
+
+export const FinishSignInMutation = graphql(`
+  mutation FinishSignIn($response: JSON!) {
+    finishSignIn(response: $response) {
+      id
+      displayName
+      createdAt
+    }
+  }
+`);
+
+export const SignOutMutation = graphql(`
+  mutation SignOut {
+    signOut
   }
 `);

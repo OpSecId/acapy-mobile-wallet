@@ -16,6 +16,7 @@
   "dependencies": {
     "@acapy-cloud-wallet/ui": "workspace:^",
     "@apollo/client": "^4.3.12",
+    "@simplewebauthn/browser": "^14.2.0",
     "graphql": "^17.1.0",
     "graphql-sse": "^2.6.4",
     "lucide-react": "^1.95.0",

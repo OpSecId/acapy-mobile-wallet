@@ -8,6 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "setup:env": "pnpm --filter @acapy-cloud-wallet/server run setup-env",
     "dev": "pnpm --filter @acapy-cloud-wallet/web codegen && pnpm --parallel --filter @acapy-cloud-wallet/server --filter @acapy-cloud-wallet/web run dev",
     "build": "pnpm -r run build",
     "lint": "pnpm -r run lint",

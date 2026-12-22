@@ -1,7 +1,9 @@
-import {readFileSync} from 'node:fs';
+import {mkdirSync, readFileSync} from 'node:fs';
 import {createServer} from 'node:http';
+import {fileURLToPath} from 'node:url';
 import {createApp} from './app';
-import {config} from './config';
+import {loadConfig} from './config';
+import {openStore} from './store';
 
 function loadManifest(path: string): Record<string, string> {
   try {
@@ -15,12 +17,16 @@ function loadManifest(path: string): Record<string, string> {
   }
 }
 
+const config = loadConfig();
+if(config.store.uri.startsWith('sqlite://') && !config.store.uri.includes(':memory:')) {
+  mkdirSync(fileURLToPath(new URL('.', `file://${config.store.uri.slice('sqlite://'.length)}`)), {recursive: true});
+}
+const store = await openStore(config.store);
 const persistedDocuments = loadManifest(config.persistedDocumentsPath);
-const app = createApp({persistedDocuments});
-const server = createServer(app);
+const {handler} = createApp({persistedDocuments, store, auth: config.auth, secureCookies: config.secureCookies});
 
-server.listen(config.port, config.host, () => {
+createServer(handler).listen(config.port, config.host, () => {
   console.log(
-    `ACA-Py Cloud Wallet server on http://${config.host}:${config.port}${app.graphqlEndpoint} ` +
-    `(${Object.keys(persistedDocuments).length} trusted documents)`);
+    `ACA-Py Cloud Wallet server on http://${config.host}:${config.port}/graphql ` +
+    `(${Object.keys(persistedDocuments).length} trusted documents, passkeys for ${config.auth.origin})`);
 });

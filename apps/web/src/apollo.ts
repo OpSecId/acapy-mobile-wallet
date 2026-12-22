@@ -27,6 +27,9 @@ function isSubscription(document: DocumentNode): boolean {
   return definition.kind === 'OperationDefinition' && definition.operation === 'subscription';
 }
 
+/** Sent on every request; the server's CSRF protection requires it. */
+export const CSRF_HEADERS = {'x-cloud-wallet-csrf': '1'};
+
 export interface ClientOptions {
   /** The GraphQL endpoint. Absolute outside a browser. */
   uri?: string;
@@ -43,11 +46,11 @@ export function createApolloClient({uri = '/graphql', fetch: fetchFn}: ClientOpt
     retry: () => false,
     disable: () => false
   });
-  const http = new HttpLink({uri, fetch: fetchFn});
+  const http = new HttpLink({uri, fetch: fetchFn, headers: CSRF_HEADERS, credentials: 'same-origin'});
 
   // Subscriptions: server-sent events (graphql-sse, one connection per
   // subscription), also identified by hash only.
-  const sse = createClient({url: uri, fetchFn, singleConnection: false});
+  const sse = createClient({url: uri, fetchFn, headers: CSRF_HEADERS, credentials: 'same-origin', singleConnection: false});
   const sseLink = new ApolloLink(operation => new Observable(observer => sse.subscribe(
     {
       // graphql-sse requires a query field; an empty one tells the server to
