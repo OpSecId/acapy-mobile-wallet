@@ -2,6 +2,7 @@ import {AppShell, Button, type NavItem} from '@acapy-mobile-wallet/ui';
 import {Link2, Wallet} from 'lucide-react';
 import {ActivityFeed} from './ActivityFeed';
 import {Connections} from './Connections';
+import {NotificationsSetting} from './NotificationsSetting';
 import {useHashRoute} from './useHashRoute';
 import {useWalletEvents} from './useWalletEvents';
 import type {MeQuery} from './gql/graphql';
@@ -28,6 +29,7 @@ export function Home({account, auth}: {account: Account; auth: ReturnType<typeof
         </Button>
       }>
       <p className="mb-6 text-base text-fg-muted">Signed in as <span className="font-medium text-fg">{account.displayName}</span></p>
+      <NotificationsSetting />
       {route === 'connections' ? <Connections /> : <ActivityFeed events={events} error={error} />}
       {auth.error && <p role="alert" className="mt-4 text-center text-sm text-danger-text">{auth.error}</p>}
     </AppShell>

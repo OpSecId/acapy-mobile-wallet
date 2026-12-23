@@ -4,7 +4,8 @@ export const CATEGORY = {
   passkey: 'passkey',
   session: 'session',
   ceremony: 'ceremony',
-  tenant: 'tenant'
+  tenant: 'tenant',
+  pushSubscription: 'push_subscription'
 } as const;
 
 /** A wallet user. Entry name: the account ID. */
@@ -45,6 +46,18 @@ export interface TenantRecord {
   walletId: string;
   /** The subwallet key. Askar encrypts it at rest with the rest of the store. */
   walletKey: string;
+  createdAt: string;
+}
+
+/**
+ * A browser's Web Push subscription. Entry name: hash of the endpoint. Tags:
+ * accountId, walletId. The endpoint is a capability URL: never log it.
+ */
+export interface PushSubscriptionRecord {
+  accountId: string;
+  walletId: string;
+  endpoint: string;
+  keys: {p256dh: string; auth: string};
   createdAt: string;
 }
 

@@ -24,7 +24,7 @@ if(config.store.uri.startsWith('sqlite://') && !config.store.uri.includes(':memo
 const store = await openStore(config.store);
 const persistedDocuments = loadManifest(config.persistedDocumentsPath);
 const {handler} = createApp({
-  persistedDocuments, store, auth: config.auth, acapy: config.acapy, webhooks: config.webhooks,
+  persistedDocuments, store, auth: config.auth, acapy: config.acapy, webhooks: config.webhooks, push: config.push,
   secureCookies: config.secureCookies
 });
 

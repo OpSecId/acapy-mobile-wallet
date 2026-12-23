@@ -6,8 +6,10 @@ import type {
 } from '@simplewebauthn/browser';
 import {useState} from 'react';
 import {
-  BeginRegistrationMutation, BeginSignInMutation, FinishRegistrationMutation, FinishSignInMutation, SignOutMutation
+  BeginRegistrationMutation, BeginSignInMutation, FinishRegistrationMutation, FinishSignInMutation,
+  RemovePushSubscriptionMutation, SignOutMutation
 } from './operations';
+import {stopPush} from './push';
 
 /** A message for the user, or null when they cancelled the passkey prompt. */
 function describeError(error: unknown): string | null {
@@ -28,6 +30,7 @@ export function useAuth() {
   const [beginSignIn] = useMutation(BeginSignInMutation);
   const [finishSignIn] = useMutation(FinishSignInMutation);
   const [signOutMutation] = useMutation(SignOutMutation);
+  const [removePush] = useMutation(RemovePushSubscriptionMutation);
   const [pending, setPending] = useState<'register' | 'signIn' | 'signOut' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -61,6 +64,8 @@ export function useAuth() {
       await finishSignIn({variables: {response}});
     }),
     signOut: () => run('signOut', async () => {
+      // The next person to use this browser must not get this wallet's notifications.
+      await stopPush(endpoint => removePush({variables: {endpoint}})).catch(() => {});
       await signOutMutation();
     })
   };

@@ -6,8 +6,11 @@ import {AcapyAdmin} from './acapy/AcapyAdmin';
 import {TenantService} from './acapy/TenantService';
 import {AuthService, type AuthSettings} from './auth/AuthService';
 import {createEventBus} from './events/bus';
+import {createPresence} from './events/presence';
 import {createWebhookHandler} from './events/webhooks';
 import {readCookie, ResponseCookies} from './http/cookies';
+import {PushService, type PushSettings} from './push/PushService';
+import {shouldNotify} from './push/rules';
 import {schema, type Context, type CookieSettings, type TenantApi} from './schema';
 import type {Store} from './store';
 
@@ -33,6 +36,8 @@ export interface AppOptions {
     /** This server's base URL as the agent reaches it. */
     baseUrl: string;
   };
+  /** Web Push: VAPID keys and contact. */
+  push: PushSettings;
   /** Send cookies with Secure and the __Host- prefix. Off only for local http. */
   secureCookies: boolean;
   /** Yoga's request logging. Defaults to on; tests turn it off. */
@@ -43,10 +48,12 @@ const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_]+)\/?$/;
 
 /**
  * The HTTP handler: GraphQL at /graphql, running only trusted documents, and
- * ACA-Py webhooks at /webhooks/topic/{topic}/.
+ * ACA-Py webhooks at /webhooks/topic/{topic}/. Webhook events reach the
+ * wallet's open apps live, or its push subscriptions when none is open.
  */
 export function createApp({
-  persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, secureCookies, logging = true
+  persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, push: pushSettings, secureCookies,
+  logging = true
 }: AppOptions) {
   const acapy = new AcapyAdmin({
     adminUrl: acapySettings.adminUrl, apiKey: acapySettings.adminApiKey, fetch: acapySettings.fetch
@@ -56,7 +63,18 @@ export function createApp({
   });
   const auth = new AuthService(store, authSettings, tenants);
   const events = createEventBus();
-  const handleWebhook = createWebhookHandler({secret: webhooks.secret, events});
+  const presence = createPresence();
+  const push = new PushService(store, pushSettings);
+  // Open apps get every event live; otherwise the ones worth it go by Web Push.
+  const handleWebhook = createWebhookHandler({
+    secret: webhooks.secret,
+    deliver: (walletId, event) => {
+      events.publish('wallet-event', walletId, event);
+      if(shouldNotify(event) && !presence.isOpen(walletId)) {
+        push.notify(walletId, event);
+      }
+    }
+  });
   const prefix = secureCookies ? '__Host-' : '';
   const cookieSettings: CookieSettings = {
     sessionName: `${prefix}cw_session`,
@@ -86,6 +104,8 @@ export function createApp({
         session,
         tenant,
         events,
+        presence,
+        push,
         sessionToken,
         ceremonyToken: readCookie(request, cookieSettings.ceremonyName),
         cookies,
@@ -117,7 +137,7 @@ export function createApp({
     return new Response('Not found', {status: 404});
   });
 
-  return {handler, auth, tenants, events};
+  return {handler, auth, tenants, events, push};
 }
 
 export type App = ReturnType<typeof createApp>;

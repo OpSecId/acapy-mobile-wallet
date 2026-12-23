@@ -1,5 +1,5 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
-import type {EventBus, WalletEvent} from './bus';
+import type {WalletEvent} from './bus';
 
 /**
  * The webhook key for one tenant: HMAC-SHA256 of its wallet ID under the
@@ -55,9 +55,12 @@ const MAX_BODY_BYTES = 1024 * 1024;
 
 /**
  * Handles POST /webhooks/topic/{topic}/ from ACA-Py: checks the tenant's key
- * in constant time, then publishes a summary to that tenant's subscribers.
+ * in constant time, then hands a summary of the event to `deliver`.
  */
-export function createWebhookHandler({secret, events}: {secret: string; events: EventBus}) {
+export function createWebhookHandler({secret, deliver}: {
+  secret: string;
+  deliver: (walletId: string, event: WalletEvent) => void;
+}) {
   return async (request: Request, topic: string): Promise<Response> => {
     if(request.method !== 'POST') {
       return new Response(null, {status: 405});
@@ -84,7 +87,7 @@ export function createWebhookHandler({secret, events}: {secret: string; events: 
     if(typeof body !== 'object' || body === null) {
       return new Response(null, {status: 400});
     }
-    events.publish('wallet-event', walletId, summarize(topic, body as Record<string, unknown>));
+    deliver(walletId, summarize(topic, body as Record<string, unknown>));
     return new Response(null, {status: 204});
   };
 }

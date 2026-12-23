@@ -44,6 +44,11 @@ type Mutation {
   acceptInvitation(invitation: String!): Connection
 
   """
+  Sends this wallet's notifications to a browser while none of its apps is open.
+  """
+  addPushSubscription(subscription: PushSubscriptionInput!): Boolean!
+
+  """
   Starts creating an account with a new passkey. Returns WebAuthn creation options.
   """
   beginRegistration(displayName: String!): JSON!
@@ -60,8 +65,25 @@ type Mutation {
   """Deletes a connection from this wallet."""
   removeConnection(id: ID!): Boolean!
 
+  """
+  Stops notifications to a browser. Returns false when this account has no such subscription.
+  """
+  removePushSubscription(endpoint: String!): Boolean!
+
   """Ends this browser's session."""
   signOut: Boolean!
+}
+
+"""A browser's Web Push subscription, from PushSubscription.toJSON()."""
+input PushSubscriptionInput {
+  """The authentication secret, base64url."""
+  auth: String!
+
+  """The push service URL for this browser."""
+  endpoint: String!
+
+  """The browser's P-256 public key, base64url."""
+  p256dh: String!
 }
 
 type Query {
@@ -72,6 +94,11 @@ type Query {
 
   """The signed-in account, or null when signed out."""
   me: Account
+
+  """
+  The server's VAPID public key (base64url), the applicationServerKey for PushManager.subscribe.
+  """
+  pushPublicKey: String!
 }
 
 type Subscription {

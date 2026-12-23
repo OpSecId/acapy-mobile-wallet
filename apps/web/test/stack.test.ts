@@ -36,6 +36,7 @@ async function setup() {
     auth: {rpId: 'localhost', rpName: 'Test', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
     acapy: {adminUrl: FAKE_ADMIN_URL, adminApiKey: FAKE_ADMIN_KEY, walletLabel: 'Test', fetch: createFakeAcapy().fetch},
     webhooks: {secret: 'test-webhook-secret', baseUrl: 'http://wallet.test'},
+    push: {publicKey: 'test-public-key', privateKey: 'test-private-key', subject: 'mailto:test@example.org'},
     secureCookies: false,
     logging: false
   });

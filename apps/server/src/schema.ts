@@ -7,7 +7,9 @@ import {InvitationError, parseInvitation} from './acapy/invitations';
 import {authError, type AuthService, type ResolvedSession} from './auth/AuthService';
 import type {AccountRecord} from './auth/records';
 import type {EventBus, WalletEvent} from './events/bus';
+import type {Presence} from './events/presence';
 import type {ResponseCookies} from './http/cookies';
+import {PushSubscriptionError, type PushService} from './push/PushService';
 
 export interface CookieSettings {
   sessionName: string;
@@ -29,6 +31,9 @@ export interface Context {
   /** The signed-in tenant's ACA-Py API, or null. */
   tenant: TenantApi | null;
   events: EventBus;
+  /** Counts each wallet's open apps, so Web Push goes only to closed ones. */
+  presence: Presence;
+  push: PushService;
   sessionToken?: string;
   ceremonyToken?: string;
   cookies: ResponseCookies;
@@ -100,6 +105,15 @@ const ConnectionRef = builder.objectRef<Connection>('Connection').implement({
   })
 });
 
+const PushSubscriptionInputRef = builder.inputType('PushSubscriptionInput', {
+  description: 'A browser\'s Web Push subscription, from PushSubscription.toJSON().',
+  fields: t => ({
+    endpoint: t.string({required: true, description: 'The push service URL for this browser.'}),
+    p256dh: t.string({required: true, description: 'The browser\'s P-256 public key, base64url.'}),
+    auth: t.string({required: true, description: 'The authentication secret, base64url.'})
+  })
+});
+
 function requireTenant(ctx: Context): TenantApi {
   if(!ctx.tenant) {
     throw authError('Not signed in.');
@@ -142,6 +156,10 @@ builder.queryType({
       nullable: true,
       description: 'The signed-in account, or null when signed out.',
       resolve: (_root, _args, {account}) => account
+    }),
+    pushPublicKey: t.string({
+      description: 'The server\'s VAPID public key (base64url), the applicationServerKey for PushManager.subscribe.',
+      resolve: (_root, _args, {push}) => push.publicKey
     }),
     connections: t.field({
       type: [ConnectionRef],
@@ -259,6 +277,36 @@ builder.mutationType({
         return true;
       }
     }),
+    addPushSubscription: t.field({
+      type: 'Boolean',
+      description: 'Sends this wallet\'s notifications to a browser while none of its apps is open.',
+      args: {subscription: t.arg({type: PushSubscriptionInputRef, required: true})},
+      resolve: async (_root, {subscription}, {session, push}) => {
+        if(!session) {
+          throw authError('Not signed in.');
+        }
+        try {
+          await push.subscribe({accountId: session.account.id, walletId: session.tenant.walletId}, subscription);
+        } catch(error) {
+          if(error instanceof PushSubscriptionError) {
+            throw new GraphQLError(error.message, {extensions: {code: 'BAD_USER_INPUT'}});
+          }
+          throw error;
+        }
+        return true;
+      }
+    }),
+    removePushSubscription: t.field({
+      type: 'Boolean',
+      description: 'Stops notifications to a browser. Returns false when this account has no such subscription.',
+      args: {endpoint: t.arg.string({required: true})},
+      resolve: async (_root, {endpoint}, {account, push}) => {
+        if(!account) {
+          throw authError('Not signed in.');
+        }
+        return push.unsubscribe(account.id, endpoint);
+      }
+    }),
     signOut: t.field({
       type: 'Boolean',
       description: 'Ends this browser\'s session.',
@@ -279,11 +327,12 @@ builder.subscriptionType({
     walletEvents: t.field({
       type: WalletEventRef,
       description: 'Events from the agent for the signed-in wallet, as they arrive.',
-      subscribe: (_root, _args, {session, events}) => {
+      subscribe: (_root, _args, {session, events, presence}) => {
         if(!session) {
           throw authError('Not signed in.');
         }
-        return events.subscribe('wallet-event', session.tenant.walletId);
+        const {walletId} = session.tenant;
+        return presence.track(walletId, events.subscribe('wallet-event', walletId));
       },
       resolve: event => event
     })
