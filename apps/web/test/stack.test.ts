@@ -5,10 +5,10 @@
  * registration, sign-out and sign-in work through the whole stack.
  */
 import {gql} from '@apollo/client';
-import {createApp} from '@acapy-cloud-wallet/server';
-import {generateStoreKey, openStore} from '@acapy-cloud-wallet/server/store';
-import {SoftAuthenticator} from '@acapy-cloud-wallet/server/testing';
-import {createFakeAcapy, FAKE_ADMIN_KEY, FAKE_ADMIN_URL} from '@acapy-cloud-wallet/server/testing/acapy';
+import {createApp} from '@acapy-mobile-wallet/server';
+import {generateStoreKey, openStore} from '@acapy-mobile-wallet/server/store';
+import {SoftAuthenticator} from '@acapy-mobile-wallet/server/testing';
+import {createFakeAcapy, FAKE_ADMIN_KEY, FAKE_ADMIN_URL} from '@acapy-mobile-wallet/server/testing/acapy';
 import type {
   PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON
 } from '@simplewebauthn/browser';
@@ -44,7 +44,7 @@ async function setup() {
   // A fetch that behaves like the browser: keeps cookies between requests.
   const browserFetch: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
-    sent.push({...(await request.clone().json()), csrf: request.headers.get('x-cloud-wallet-csrf')});
+    sent.push({...(await request.clone().json()), csrf: request.headers.get('x-mobile-wallet-csrf')});
     request.headers.set('cookie', [...jar].map(([k, v]) => `${k}=${v}`).join('; '));
     const response = await handler(request);
     for(const header of response.headers.getSetCookie()) {

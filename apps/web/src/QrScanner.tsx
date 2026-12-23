@@ -1,4 +1,4 @@
-import {ScannerFrame, type ScannerStatus} from '@acapy-cloud-wallet/ui';
+import {ScannerFrame, type ScannerStatus} from '@acapy-mobile-wallet/ui';
 import {useEffect, useEffectEvent, useRef, useState} from 'react';
 
 /** The subset of the Barcode Detection API used here. */

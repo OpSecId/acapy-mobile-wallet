@@ -1,6 +1,6 @@
-# ACA-Py Cloud Wallet
+# ACA-Py Mobile Wallet
 
-A cloud wallet for [ACA-Py](https://github.com/openwallet-foundation/acapy):
+A mobile wallet for [ACA-Py](https://github.com/openwallet-foundation/acapy):
 an installable web app (PWA) and the server that connects it to a multi-tenant
 ACA-Py agent. Each wallet user gets an ACA-Py subwallet; the server talks to
 ACA-Py's admin API and receives its webhooks, and the browser talks only to the
@@ -44,7 +44,7 @@ holds an HttpOnly, SameSite=Strict cookie. Open the app at
 `http://localhost:5173` (not `127.0.0.1`): passkeys are bound to the hostname.
 
 The server's Askar store (SQLite in development, Postgres by URI in production)
-is encrypted with `CLOUD_WALLET_STORE_KEY`. Losing that key loses the store.
+is encrypted with `MOBILE_WALLET_STORE_KEY`. Losing that key loses the store.
 
 ## ACA-Py tenants and webhooks
 
@@ -54,8 +54,8 @@ the subwallet's key and keeps it in the Askar store. At sign-in the server
 fetches a tenant token and keeps it in the server-side session only; if ACA-Py
 rejects it, the server fetches a new one and retries once.
 
-Each subwallet's webhook URL is `{CLOUD_WALLET_WEBHOOK_BASE_URL}/webhooks#{key}`,
-where the key is an HMAC of the wallet ID under `CLOUD_WALLET_WEBHOOK_SECRET`.
+Each subwallet's webhook URL is `{MOBILE_WALLET_WEBHOOK_BASE_URL}/webhooks#{key}`,
+where the key is an HMAC of the wallet ID under `MOBILE_WALLET_WEBHOOK_SECRET`.
 ACA-Py sends the key back as `X-API-Key` with each webhook to
 `/webhooks/topic/{topic}/`, and the server checks it against `X-Wallet-Id`, so
 a leaked key exposes one tenant only and the admin API key never leaves the
@@ -75,7 +75,7 @@ GraphQL Code Generator writes `apps/web/src/gql/persisted-documents.json`
 sends only the hash, for queries, mutations and subscriptions alike; the server
 rejects any request that carries query text or an unknown hash. Write
 operations with the generated `graphql()` function, then run
-`pnpm --filter @acapy-cloud-wallet/web codegen` (the `dev`, `build` and `test`
+`pnpm --filter @acapy-mobile-wallet/web codegen` (the `dev`, `build` and `test`
 scripts do this for you).
 
 ## Getting started
@@ -104,7 +104,7 @@ ledger and reaches the server at `host.docker.internal:4000`. Stop it with
 `packages/ui` holds the tokens (colour, type, spacing, radius, elevation,
 motion), light and dark themes, and accessible components for the wallet's
 screens. Every colour pairing the components use is checked against WCAG 2.2 AA
-by `pnpm --filter @acapy-cloud-wallet/ui test:contrast`, and every story is
+by `pnpm --filter @acapy-mobile-wallet/ui test:contrast`, and every story is
 checked with axe in both themes.
 
 The brand colours, font and logo mark are **placeholders**. The ACA-Py logo

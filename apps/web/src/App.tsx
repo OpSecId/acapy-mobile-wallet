@@ -1,5 +1,5 @@
 import {useQuery} from '@apollo/client/react';
-import {Button, Spinner} from '@acapy-cloud-wallet/ui';
+import {Button, Spinner} from '@acapy-mobile-wallet/ui';
 import {Home} from './Home';
 import {MeQuery} from './operations';
 import {useAuth} from './useAuth';

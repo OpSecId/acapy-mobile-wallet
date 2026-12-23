@@ -1,13 +1,13 @@
 # Local ACA-Py agent for development: pnpm acapy:up / pnpm acapy:down.
 # Reads secrets from the repository's .env (created by pnpm setup:env).
-name: acapy-cloud-wallet-dev
+name: acapy-mobile-wallet-dev
 
 services:
   acapy:
     image: ghcr.io/openwallet-foundation/acapy-agent:py3.13-1.6.3
     command: start --arg-file /config/acapy-dev.yml
     environment:
-      ACAPY_ADMIN_API_KEY: ${CLOUD_WALLET_ACAPY_ADMIN_API_KEY:?run pnpm setup:env}
+      ACAPY_ADMIN_API_KEY: ${MOBILE_WALLET_ACAPY_ADMIN_API_KEY:?run pnpm setup:env}
       ACAPY_WALLET_KEY: ${ACAPY_DEV_WALLET_KEY:?run pnpm setup:env}
       ACAPY_MULTITENANT_JWT_SECRET: ${ACAPY_DEV_JWT_SECRET:?run pnpm setup:env}
     volumes:

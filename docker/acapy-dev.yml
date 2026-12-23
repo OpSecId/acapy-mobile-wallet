@@ -1,7 +1,7 @@
 # ACA-Py settings for the local development agent. Secrets (admin API key,
 # base wallet key, multitenant JWT secret) come from environment variables
 # set in compose.dev.yml, never from this file.
-label: ACA-Py Cloud Wallet dev agent
+label: ACA-Py Mobile Wallet dev agent
 log-level: info
 
 admin: [0.0.0.0, 8020]
@@ -11,7 +11,7 @@ outbound-transport: http
 endpoint: http://localhost:8030
 
 wallet-type: askar-anoncreds
-wallet-name: cloud-wallet-base
+wallet-name: mobile-wallet-base
 auto-provision: true
 no-ledger: true
 

@@ -11,8 +11,8 @@ export interface Brand {
 }
 
 export const defaultBrand: Brand = {
-  appName: 'ACA-Py Cloud Wallet',
-  shortName: 'Cloud Wallet',
+  appName: 'ACA-Py Mobile Wallet',
+  shortName: 'Mobile Wallet',
   renderLogo: size => <PlaceholderLogo width={size} height={size} />
 };
 

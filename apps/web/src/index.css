@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "@acapy-cloud-wallet/ui/theme.css";
+@import "@acapy-mobile-wallet/ui/theme.css";
 
 /* Scan the design system's components for the classes they use. */
 @source "../../../packages/ui/src";

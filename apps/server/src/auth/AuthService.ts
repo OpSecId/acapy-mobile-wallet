@@ -55,7 +55,7 @@ export class AuthService {
   /** Starts creating an account. Returns options for the browser and a ceremony token for a cookie. */
   async beginRegistration(displayName: string):
     Promise<{options: PublicKeyCredentialCreationOptionsJSON; ceremonyToken: string}> {
-    const name = displayName.trim() || 'Cloud Wallet user';
+    const name = displayName.trim() || 'Mobile Wallet user';
     if(name.length > 64) {
       throw authError('The name must be at most 64 characters.', 'BAD_USER_INPUT');
     }

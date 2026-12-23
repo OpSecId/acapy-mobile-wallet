@@ -1,7 +1,7 @@
 import {useMutation, useQuery} from '@apollo/client/react';
 import {
   Button, ConnectionRow, Dialog, EmptyState, Sheet, Skeleton, TextField, toasts, type ConnectionState
-} from '@acapy-cloud-wallet/ui';
+} from '@acapy-mobile-wallet/ui';
 import {Link2, Plus, ScanLine} from 'lucide-react';
 import {useState, type FormEvent} from 'react';
 import type {ConnectionsQuery as ConnectionsResult} from './gql/graphql';

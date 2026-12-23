@@ -65,7 +65,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@acapy-cloud-wallet/ui':
+      '@acapy-mobile-wallet/ui':
         specifier: workspace:^
         version: link:../../packages/ui
       '@apollo/client':
@@ -99,7 +99,7 @@ importers:
         specifier: 3.1.9
         version: 3.1.9(@types/emscripten@1.41.6)
     devDependencies:
-      '@acapy-cloud-wallet/server':
+      '@acapy-mobile-wallet/server':
         specifier: workspace:^
         version: link:../server
       '@eslint/js':
