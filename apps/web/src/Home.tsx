@@ -1,4 +1,4 @@
-import {AppShell, Button, type NavItem} from '@acapy-cloud-wallet/ui';
+import {AppShell, Button, type NavItem} from '@acapy-mobile-wallet/ui';
 import {Link2, Wallet} from 'lucide-react';
 import {ActivityFeed} from './ActivityFeed';
 import {Connections} from './Connections';

@@ -1,4 +1,4 @@
-import {EmptyState} from '@acapy-cloud-wallet/ui';
+import {EmptyState} from '@acapy-mobile-wallet/ui';
 import {Activity} from 'lucide-react';
 import type {WalletEvent} from './useWalletEvents';
 

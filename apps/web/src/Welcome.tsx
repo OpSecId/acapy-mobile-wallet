@@ -1,4 +1,4 @@
-import {Button, TextField, useBrand} from '@acapy-cloud-wallet/ui';
+import {Button, TextField, useBrand} from '@acapy-mobile-wallet/ui';
 import {browserSupportsWebAuthn} from '@simplewebauthn/browser';
 import {TriangleAlert} from 'lucide-react';
 import {useState, type FormEvent} from 'react';

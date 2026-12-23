@@ -1,23 +1,23 @@
 {
-  "name": "acapy-cloud-wallet",
+  "name": "acapy-mobile-wallet",
   "private": true,
-  "description": "ACA-Py Cloud Wallet: a cloud wallet web app and controller for ACA-Py.",
+  "description": "ACA-Py Mobile Wallet: a mobile wallet web app and controller for ACA-Py.",
   "license": "Apache-2.0",
   "packageManager": "pnpm@9.15.4",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "setup:env": "pnpm --filter @acapy-cloud-wallet/server run setup-env",
+    "setup:env": "pnpm --filter @acapy-mobile-wallet/server run setup-env",
     "acapy:up": "docker compose -f docker/compose.dev.yml --env-file .env up -d --wait",
     "acapy:down": "docker compose -f docker/compose.dev.yml --env-file .env down",
     "acapy:logs": "docker compose -f docker/compose.dev.yml --env-file .env logs -f acapy",
-    "dev": "pnpm --filter @acapy-cloud-wallet/web codegen && pnpm --parallel --filter @acapy-cloud-wallet/server --filter @acapy-cloud-wallet/web run dev",
+    "dev": "pnpm --filter @acapy-mobile-wallet/web codegen && pnpm --parallel --filter @acapy-mobile-wallet/server --filter @acapy-mobile-wallet/web run dev",
     "build": "pnpm -r run build",
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r --workspace-concurrency=1 run test",
-    "test:integration": "pnpm --filter @acapy-cloud-wallet/server test:integration",
-    "storybook": "pnpm --filter @acapy-cloud-wallet/ui run storybook"
+    "test:integration": "pnpm --filter @acapy-mobile-wallet/server test:integration",
+    "storybook": "pnpm --filter @acapy-mobile-wallet/ui run storybook"
   }
 }

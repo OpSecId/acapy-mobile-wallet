@@ -33,7 +33,7 @@ export class TenantService {
   async provision(accountId: string): Promise<ProvisionedTenant> {
     const walletKey = randomBytes(32).toString('base64url');
     const {walletId, token} = await this.acapy.createWallet({
-      walletName: `cloud-wallet-${accountId}`, walletKey, label: this.settings.label
+      walletName: `mobile-wallet-${accountId}`, walletKey, label: this.settings.label
     });
     try {
       // The webhook key derives from the wallet ID, which exists only now.

@@ -11,8 +11,8 @@ function loadManifest(path: string): Record<string, string> {
   } catch(error) {
     console.error(
       `Cannot read the trusted documents manifest at ${path}.\n` +
-      'Generate it with "pnpm --filter @acapy-cloud-wallet/web codegen", or set ' +
-      'CLOUD_WALLET_PERSISTED_DOCUMENTS.');
+      'Generate it with "pnpm --filter @acapy-mobile-wallet/web codegen", or set ' +
+      'MOBILE_WALLET_PERSISTED_DOCUMENTS.');
     throw error;
   }
 }
@@ -30,7 +30,7 @@ const {handler} = createApp({
 
 createServer(handler).listen(config.port, config.host, () => {
   console.log(
-    `ACA-Py Cloud Wallet server on http://${config.host}:${config.port}/graphql ` +
+    `ACA-Py Mobile Wallet server on http://${config.host}:${config.port}/graphql ` +
     `(${Object.keys(persistedDocuments).length} trusted documents, passkeys for ${config.auth.origin}, ` +
     `agent at ${config.acapy.adminUrl})`);
 });

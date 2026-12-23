@@ -10,33 +10,33 @@ function required(name: string): string {
   return value;
 }
 
-/** Server settings, from CLOUD_WALLET_* environment variables. */
+/** Server settings, from MOBILE_WALLET_* environment variables. */
 export function loadConfig() {
-  const origin = process.env.CLOUD_WALLET_ORIGIN ?? 'http://localhost:5173';
+  const origin = process.env.MOBILE_WALLET_ORIGIN ?? 'http://localhost:5173';
   return {
-    host: process.env.CLOUD_WALLET_HOST ?? '127.0.0.1',
-    port: Number(process.env.CLOUD_WALLET_PORT ?? 4000),
-    persistedDocumentsPath: process.env.CLOUD_WALLET_PERSISTED_DOCUMENTS ??
+    host: process.env.MOBILE_WALLET_HOST ?? '127.0.0.1',
+    port: Number(process.env.MOBILE_WALLET_PORT ?? 4000),
+    persistedDocumentsPath: process.env.MOBILE_WALLET_PERSISTED_DOCUMENTS ??
       `${SERVER_DIR}../web/src/gql/persisted-documents.json`,
     store: {
-      uri: process.env.CLOUD_WALLET_STORE_URI ?? `sqlite://${SERVER_DIR}data/wallet.db`,
-      key: required('CLOUD_WALLET_STORE_KEY')
+      uri: process.env.MOBILE_WALLET_STORE_URI ?? `sqlite://${SERVER_DIR}data/wallet.db`,
+      key: required('MOBILE_WALLET_STORE_KEY')
     },
     auth: {
-      rpId: process.env.CLOUD_WALLET_RP_ID ?? new URL(origin).hostname,
-      rpName: process.env.CLOUD_WALLET_RP_NAME ?? 'ACA-Py Cloud Wallet',
+      rpId: process.env.MOBILE_WALLET_RP_ID ?? new URL(origin).hostname,
+      rpName: process.env.MOBILE_WALLET_RP_NAME ?? 'ACA-Py Mobile Wallet',
       origin,
-      sessionTtlMs: Number(process.env.CLOUD_WALLET_SESSION_TTL_DAYS ?? 30) * 24 * 60 * 60 * 1000,
+      sessionTtlMs: Number(process.env.MOBILE_WALLET_SESSION_TTL_DAYS ?? 30) * 24 * 60 * 60 * 1000,
       ceremonyTtlMs: 5 * 60 * 1000
     },
     acapy: {
-      adminUrl: process.env.CLOUD_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
-      adminApiKey: required('CLOUD_WALLET_ACAPY_ADMIN_API_KEY'),
-      walletLabel: process.env.CLOUD_WALLET_WALLET_LABEL ?? 'ACA-Py Cloud Wallet'
+      adminUrl: process.env.MOBILE_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
+      adminApiKey: required('MOBILE_WALLET_ACAPY_ADMIN_API_KEY'),
+      walletLabel: process.env.MOBILE_WALLET_WALLET_LABEL ?? 'ACA-Py Mobile Wallet'
     },
     webhooks: {
-      secret: required('CLOUD_WALLET_WEBHOOK_SECRET'),
-      baseUrl: process.env.CLOUD_WALLET_WEBHOOK_BASE_URL ?? 'http://host.docker.internal:4000'
+      secret: required('MOBILE_WALLET_WEBHOOK_SECRET'),
+      baseUrl: process.env.MOBILE_WALLET_WEBHOOK_BASE_URL ?? 'http://host.docker.internal:4000'
     },
     secureCookies: origin.startsWith('https://')
   };

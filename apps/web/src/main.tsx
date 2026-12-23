@@ -1,5 +1,5 @@
 import {ApolloProvider} from '@apollo/client/react';
-import {BrandProvider, ToastRegion} from '@acapy-cloud-wallet/ui';
+import {BrandProvider, ToastRegion} from '@acapy-mobile-wallet/ui';
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createApolloClient} from './apollo';

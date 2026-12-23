@@ -3,8 +3,8 @@
  * "tailwindcss" in any app that uses the design system:
  *
  *   @import "tailwindcss";
- *   @import "@acapy-cloud-wallet/ui/theme.css";
- *   @source "../node_modules/@acapy-cloud-wallet/ui/src";
+ *   @import "@acapy-mobile-wallet/ui/theme.css";
+ *   @source "../node_modules/@acapy-mobile-wallet/ui/src";
  *
  * Tailwind's default palette is removed on purpose: components and apps use
  * semantic colours (bg-surface, text-fg-muted, bg-accent) so that both themes

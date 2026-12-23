@@ -6,7 +6,7 @@ import type {SVGProps} from 'react';
  * openwallet-foundation/acapy#3929. It is not the official logo. Replace it
  * when the official files are published.
  */
-export function PlaceholderLogo({title = 'ACA-Py Cloud Wallet', ...props}: SVGProps<SVGSVGElement> & {title?: string}) {
+export function PlaceholderLogo({title = 'ACA-Py Mobile Wallet', ...props}: SVGProps<SVGSVGElement> & {title?: string}) {
   return (
     <svg viewBox="0 0 48 48" fill="none" strokeWidth={5} strokeLinecap="round" role="img" {...props}>
       <title>{title}</title>

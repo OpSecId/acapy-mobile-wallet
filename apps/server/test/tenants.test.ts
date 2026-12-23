@@ -25,7 +25,7 @@ describe('tenant setup at registration', () => {
 
     expect(acapy.wallets.size).toBe(1);
     const [wallet] = acapy.wallets.values();
-    expect(wallet!.walletName).toBe(`cloud-wallet-${account.id}`);
+    expect(wallet!.walletName).toBe(`mobile-wallet-${account.id}`);
     expect(wallet!.label).toBe('Test Wallet');
     expect(wallet!.walletKey.length).toBeGreaterThanOrEqual(43);
     expect(wallet!.webhookUrls).toEqual([

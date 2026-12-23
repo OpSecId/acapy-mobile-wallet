@@ -24,7 +24,7 @@ function env(name: string): string {
 }
 
 /** How the agent's container reaches this machine. */
-const WEBHOOK_HOST = process.env.CLOUD_WALLET_TEST_WEBHOOK_HOST ?? 'host.docker.internal';
+const WEBHOOK_HOST = process.env.MOBILE_WALLET_TEST_WEBHOOK_HOST ?? 'host.docker.internal';
 
 let server: Server;
 let store: Store;
@@ -49,18 +49,18 @@ beforeAll(async () => {
     store,
     auth: {rpId: RP_ID, rpName: 'Integration', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
     acapy: {
-      adminUrl: process.env.CLOUD_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
-      adminApiKey: env('CLOUD_WALLET_ACAPY_ADMIN_API_KEY'),
+      adminUrl: process.env.MOBILE_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
+      adminApiKey: env('MOBILE_WALLET_ACAPY_ADMIN_API_KEY'),
       walletLabel: 'Integration Test'
     },
-    webhooks: {secret: env('CLOUD_WALLET_WEBHOOK_SECRET'), baseUrl: `http://${WEBHOOK_HOST}:${port}`},
+    webhooks: {secret: env('MOBILE_WALLET_WEBHOOK_SECRET'), baseUrl: `http://${WEBHOOK_HOST}:${port}`},
     secureCookies: false,
     logging: false
   });
   handler = app.handler;
   admin = new AcapyAdmin({
-    adminUrl: process.env.CLOUD_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
-    apiKey: env('CLOUD_WALLET_ACAPY_ADMIN_API_KEY')
+    adminUrl: process.env.MOBILE_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
+    apiKey: env('MOBILE_WALLET_ACAPY_ADMIN_API_KEY')
   });
 });
 
@@ -101,10 +101,10 @@ async function waitFor(sub: Awaited<ReturnType<ReturnType<typeof createClient>['
 
 afterAll(async () => {
   for(const {walletId, walletKey} of created) {
-    const adminUrl = process.env.CLOUD_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020';
+    const adminUrl = process.env.MOBILE_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020';
     await fetch(new URL(`/multitenancy/wallet/${walletId}/remove`, adminUrl), {
       method: 'POST',
-      headers: {'x-api-key': env('CLOUD_WALLET_ACAPY_ADMIN_API_KEY'), 'content-type': 'application/json'},
+      headers: {'x-api-key': env('MOBILE_WALLET_ACAPY_ADMIN_API_KEY'), 'content-type': 'application/json'},
       body: JSON.stringify({wallet_key: walletKey})
     });
   }

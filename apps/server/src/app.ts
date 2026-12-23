@@ -12,7 +12,7 @@ import {schema, type Context, type CookieSettings, type TenantApi} from './schem
 import type {Store} from './store';
 
 /** The header the web app sends on every GraphQL request (CSRF protection). */
-export const CSRF_HEADER = 'x-cloud-wallet-csrf';
+export const CSRF_HEADER = 'x-mobile-wallet-csrf';
 
 export interface AppOptions {
   /** Trusted documents: hash to operation text, built by the web app. */

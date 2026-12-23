@@ -14,7 +14,7 @@ const template = readFileSync(`${root}.env.example`, 'utf8');
 const existing = existsSync(target) ? readFileSync(target, 'utf8') : '';
 const present = new Set([...existing.matchAll(/^([A-Z0-9_]+)=/gm)].map(m => m[1]));
 
-const secret = (name: string) => name === 'CLOUD_WALLET_STORE_KEY' ? generateStoreKey() :
+const secret = (name: string) => name === 'MOBILE_WALLET_STORE_KEY' ? generateStoreKey() :
   randomBytes(32).toString('base64url');
 
 const added: string[] = [];

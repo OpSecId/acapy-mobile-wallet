@@ -1,8 +1,8 @@
 {
-  "name": "@acapy-cloud-wallet/server",
+  "name": "@acapy-mobile-wallet/server",
   "version": "0.0.0",
   "private": true,
-  "description": "ACA-Py Cloud Wallet server: the GraphQL API between the web app and ACA-Py.",
+  "description": "ACA-Py Mobile Wallet server: the GraphQL API between the web app and ACA-Py.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {

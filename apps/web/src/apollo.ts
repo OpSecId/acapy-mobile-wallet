@@ -28,7 +28,7 @@ function isSubscription(document: DocumentNode): boolean {
 }
 
 /** Sent on every request; the server's CSRF protection requires it. */
-export const CSRF_HEADERS = {'x-cloud-wallet-csrf': '1'};
+export const CSRF_HEADERS = {'x-mobile-wallet-csrf': '1'};
 
 export interface ClientOptions {
   /** The GraphQL endpoint. Absolute outside a browser. */
