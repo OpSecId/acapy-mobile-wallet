@@ -92,7 +92,7 @@ describe('tenant tokens', () => {
     acapy.revoked.add(session.tenantToken);
 
     const result = await app.tenants.call<{wallet_id: string}>(session.tenant, session.tenantToken,
-      token => app.auth.saveTenantToken(sessionToken, token), 'GET', '/connections');
+      token => app.auth.saveTenantToken(sessionToken, token), 'GET', '/echo');
     expect(result.wallet_id).toBe(session.tenant.walletId);
 
     const refreshed = (await app.auth.resolveSession(sessionToken))!;

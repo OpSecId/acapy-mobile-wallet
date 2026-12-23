@@ -6,8 +6,9 @@ ACA-Py agent. Each wallet user gets an ACA-Py subwallet; the server talks to
 ACA-Py's admin API and receives its webhooks, and the browser talks only to the
 server.
 
-> Status: early. Passkey accounts, ACA-Py subwallets and live agent events
-> work; wallet features are next.
+> Status: early. Passkey accounts, ACA-Py subwallets, live agent events and
+> connections (by invitation link or QR code) work; receiving credentials is
+> next.
 
 ## Planned architecture
 
@@ -60,6 +61,11 @@ ACA-Py sends the key back as `X-API-Key` with each webhook to
 a leaked key exposes one tenant only and the admin API key never leaves the
 server. Accepted events reach that tenant's open apps through the
 `walletEvents` subscription, as a topic, a state and a record ID.
+
+Connections are added from an out-of-band invitation, pasted as a link or
+JSON or scanned as a QR code. The server parses the invitation itself and does
+not follow short links. QR codes are read with the browser's BarcodeDetector,
+or a zxing polyfill whose wasm is served from the app, not from a CDN.
 
 ## Trusted documents
 

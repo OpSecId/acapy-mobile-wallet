@@ -17,12 +17,14 @@
     "@acapy-cloud-wallet/ui": "workspace:^",
     "@apollo/client": "^4.3.12",
     "@simplewebauthn/browser": "^14.2.0",
+    "barcode-detector": "^3.2.6",
     "graphql": "^17.1.0",
     "graphql-sse": "^2.6.4",
     "lucide-react": "^1.95.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "zxing-wasm": "3.1.9"
   },
   "devDependencies": {
     "@acapy-cloud-wallet/server": "workspace:^",

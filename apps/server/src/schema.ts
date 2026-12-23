@@ -1,6 +1,9 @@
 import SchemaBuilder from '@pothos/core';
 import type {AuthenticationResponseJSON, RegistrationResponseJSON} from '@simplewebauthn/server';
 import {GraphQLError} from 'graphql';
+import {AcapyError} from './acapy/AcapyAdmin';
+import {toConnection, type ConnRecord, type Connection} from './acapy/connections';
+import {InvitationError, parseInvitation} from './acapy/invitations';
 import {authError, type AuthService, type ResolvedSession} from './auth/AuthService';
 import type {AccountRecord} from './auth/records';
 import type {EventBus, WalletEvent} from './events/bus';
@@ -14,12 +17,17 @@ export interface CookieSettings {
   ceremonyMaxAgeSeconds: number;
 }
 
+/** Calls the signed-in tenant's ACA-Py API, refreshing its token when needed. */
+export type TenantApi = <T>(method: string, path: string, body?: unknown) => Promise<T>;
+
 export interface Context {
   auth: AuthService;
   /** The signed-in account, or null. */
   account: AccountRecord | null;
   /** The signed-in session with its ACA-Py tenant, or null. */
   session: ResolvedSession | null;
+  /** The signed-in tenant's ACA-Py API, or null. */
+  tenant: TenantApi | null;
   events: EventBus;
   sessionToken?: string;
   ceremonyToken?: string;
@@ -73,6 +81,38 @@ const WalletEventRef = builder.objectRef<WalletEvent>('WalletEvent').implement({
   })
 });
 
+const ConnectionStateRef = builder.enumType('ConnectionState', {
+  description: 'Where a connection stands, from the user\'s point of view.',
+  values: {
+    PENDING: {description: 'The connection is being set up.'},
+    ACTIVE: {description: 'The connection is ready.'},
+    FAILED: {description: 'Setting up the connection failed, or the other party ended it.'}
+  } as const
+});
+
+const ConnectionRef = builder.objectRef<Connection>('Connection').implement({
+  description: 'A DIDComm connection between this wallet and another party, such as an issuer.',
+  fields: t => ({
+    id: t.exposeID('id'),
+    label: t.exposeString('label', {nullable: true, description: 'The name the other party gave.'}),
+    state: t.expose('state', {type: ConnectionStateRef}),
+    createdAt: t.expose('createdAt', {type: 'DateTime', nullable: true})
+  })
+});
+
+function requireTenant(ctx: Context): TenantApi {
+  if(!ctx.tenant) {
+    throw authError('Not signed in.');
+  }
+  return ctx.tenant;
+}
+
+const isNotFound = (error: unknown) => error instanceof AcapyError && error.status === 404;
+
+const notFound = () => new GraphQLError('No such connection.', {extensions: {code: 'NOT_FOUND'}});
+
+const connectionPath = (id: string) => `/connections/${encodeURIComponent(id)}`;
+
 /** Checks the outline of a WebAuthn response from the browser. */
 function credentialResponse<T>(value: unknown): T {
   const ok = typeof value === 'object' && value !== null &&
@@ -102,6 +142,30 @@ builder.queryType({
       nullable: true,
       description: 'The signed-in account, or null when signed out.',
       resolve: (_root, _args, {account}) => account
+    }),
+    connections: t.field({
+      type: [ConnectionRef],
+      description: 'This wallet\'s connections, newest first.',
+      resolve: async (_root, _args, ctx) => {
+        const {results} = await requireTenant(ctx)<{results: ConnRecord[]}>('GET', '/connections?limit=1000');
+        return results.map(toConnection)
+          .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+      }
+    }),
+    connection: t.field({
+      type: ConnectionRef,
+      nullable: true,
+      args: {id: t.arg.id({required: true})},
+      resolve: async (_root, {id}, ctx) => {
+        try {
+          return toConnection(await requireTenant(ctx)<ConnRecord>('GET', connectionPath(String(id))));
+        } catch(error) {
+          if(isNotFound(error)) {
+            return null;
+          }
+          throw error;
+        }
+      }
     })
   })
 });
@@ -147,6 +211,52 @@ builder.mutationType({
           ctx.ceremonyToken, credentialResponse<AuthenticationResponseJSON>(response));
         signIn(ctx, token);
         return account;
+      }
+    }),
+    acceptInvitation: t.field({
+      type: ConnectionRef,
+      nullable: true,
+      description: 'Accepts an out-of-band invitation link or JSON, and connects to the party that sent it. ' +
+        'Returns the connection, or null when the invitation sets up no connection.',
+      args: {invitation: t.arg.string({required: true})},
+      resolve: async (_root, {invitation}, ctx) => {
+        const tenant = requireTenant(ctx);
+        let message;
+        try {
+          message = parseInvitation(invitation);
+        } catch(error) {
+          if(error instanceof InvitationError) {
+            throw new GraphQLError(error.message, {extensions: {code: 'BAD_USER_INPUT'}});
+          }
+          throw error;
+        }
+        let record: {connection_id?: string};
+        try {
+          record = await tenant('POST',
+            '/out-of-band/receive-invitation?auto_accept=true&use_existing_connection=true', message);
+        } catch(error) {
+          if(error instanceof AcapyError && error.status >= 400 && error.status < 500) {
+            throw new GraphQLError('This invitation could not be accepted.', {extensions: {code: 'BAD_USER_INPUT'}});
+          }
+          throw error;
+        }
+        if(!record.connection_id) {
+          return null;
+        }
+        return toConnection(await tenant<ConnRecord>('GET', connectionPath(record.connection_id)));
+      }
+    }),
+    removeConnection: t.field({
+      type: 'Boolean',
+      description: 'Deletes a connection from this wallet.',
+      args: {id: t.arg.id({required: true})},
+      resolve: async (_root, {id}, ctx) => {
+        try {
+          await requireTenant(ctx)('DELETE', connectionPath(String(id)));
+        } catch(error) {
+          throw isNotFound(error) ? notFound() : error;
+        }
+        return true;
       }
     }),
     signOut: t.field({

@@ -8,7 +8,7 @@ import {AuthService, type AuthSettings} from './auth/AuthService';
 import {createEventBus} from './events/bus';
 import {createWebhookHandler} from './events/webhooks';
 import {readCookie, ResponseCookies} from './http/cookies';
-import {schema, type Context, type CookieSettings} from './schema';
+import {schema, type Context, type CookieSettings, type TenantApi} from './schema';
 import type {Store} from './store';
 
 /** The header the web app sends on every GraphQL request (CSRF protection). */
@@ -74,10 +74,17 @@ export function createApp({
     context: async ({request, cookies}) => {
       const sessionToken = readCookie(request, cookieSettings.sessionName);
       const session = await auth.resolveSession(sessionToken);
+      const tenant: TenantApi | null = session && sessionToken ?
+        (method, path, body) => tenants.call(session.tenant, session.tenantToken, async token => {
+          session.tenantToken = token; // later calls in this request use it too
+          await auth.saveTenantToken(sessionToken, token);
+        }, method, path, body) :
+        null;
       return {
         auth,
         account: session?.account ?? null,
         session,
+        tenant,
         events,
         sessionToken,
         ceremonyToken: readCookie(request, cookieSettings.ceremonyName),

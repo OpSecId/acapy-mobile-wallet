@@ -1,32 +1,15 @@
-import {useSubscription} from '@apollo/client/react';
 import {EmptyState} from '@acapy-cloud-wallet/ui';
 import {Activity} from 'lucide-react';
-import {useState} from 'react';
-import type {WalletEventsSubscription as WalletEventsResult} from './gql/graphql';
-import {WalletEventsSubscription} from './operations';
-
-type WalletEvent = WalletEventsResult['walletEvents'];
-
-const MAX_EVENTS = 50;
+import type {WalletEvent} from './useWalletEvents';
 
 const time = new Intl.DateTimeFormat(undefined, {timeStyle: 'medium'});
 
-/** Live events from the agent for this wallet, newest first. Kept in memory only. */
-export function ActivityFeed() {
-  const [events, setEvents] = useState<WalletEvent[]>([]);
-  const {error} = useSubscription(WalletEventsSubscription, {
-    onData: ({data}) => {
-      const event = data.data?.walletEvents;
-      if(event) {
-        setEvents(current => [event, ...current].slice(0, MAX_EVENTS));
-      }
-    }
-  });
-
+/** Live events from the agent for this wallet, newest first. */
+export function ActivityFeed({events, error}: {events: WalletEvent[]; error?: unknown}) {
   return (
     <section aria-labelledby="activity-heading">
       <h2 id="activity-heading" className="mb-3 text-lg font-semibold text-fg">Agent activity</h2>
-      {error && <p role="alert" className="mb-3 text-sm text-danger-text">Live updates stopped. Reload to reconnect.</p>}
+      {error ? <p role="alert" className="mb-3 text-sm text-danger-text">Live updates stopped. Reload to reconnect.</p> : null}
       {events.length === 0 ? (
         <EmptyState
           icon={<Activity size={28} />}

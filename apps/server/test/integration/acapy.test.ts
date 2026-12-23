@@ -7,6 +7,8 @@ import {createServer, type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {createServerAdapter} from '@whatwg-node/server';
 import {afterAll, beforeAll, expect, test} from 'vitest';
+import {randomBytes} from 'node:crypto';
+import {AcapyAdmin} from '../../src/acapy/AcapyAdmin';
 import {createApp} from '../../src/app';
 import {generateStoreKey, openStore, type Store} from '../../src/store';
 import {DOCS, register} from '../support/flows';
@@ -27,6 +29,11 @@ const WEBHOOK_HOST = process.env.CLOUD_WALLET_TEST_WEBHOOK_HOST ?? 'host.docker.
 let server: Server;
 let store: Store;
 let app: ReturnType<typeof createApp>;
+let admin: AcapyAdmin;
+
+const ACCEPT = 'mutation AcceptInvitation($invitation: String!) { acceptInvitation(invitation: $invitation) { id label state } }';
+const CONNECTIONS = 'query Connections { connections { id label state } }';
+const WALLET_EVENTS = DOCS.find(doc => doc.startsWith('subscription'))!;
 const created: Array<{walletId: string; walletKey: string}> = [];
 
 beforeAll(async () => {
@@ -38,7 +45,7 @@ beforeAll(async () => {
 
   store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   app = createApp({
-    persistedDocuments: Object.fromEntries(DOCS.map(doc => [sha256Hex(doc), doc])),
+    persistedDocuments: Object.fromEntries([...DOCS, ACCEPT, CONNECTIONS].map(doc => [sha256Hex(doc), doc])),
     store,
     auth: {rpId: RP_ID, rpName: 'Integration', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
     acapy: {
@@ -51,7 +58,46 @@ beforeAll(async () => {
     logging: false
   });
   handler = app.handler;
+  admin = new AcapyAdmin({
+    adminUrl: process.env.CLOUD_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
+    apiKey: env('CLOUD_WALLET_ACAPY_ADMIN_API_KEY')
+  });
 });
+
+/** Registers a wallet user and returns their client and session. */
+async function walletUser(name: string) {
+  const client = createClient(app.handler);
+  const result = await register(client, new SoftAuthenticator(ORIGIN, RP_ID), name);
+  expect(result.errors).toBeUndefined();
+  const sessionToken = client.jar.get('cw_session')!;
+  const session = (await app.auth.resolveSession(sessionToken))!;
+  created.push({walletId: session.tenant.walletId, walletKey: session.tenant.walletKey});
+  return {client, sessionToken, session};
+}
+
+/** Another subwallet on the same agent, standing in for an issuer. */
+async function issuer(label: string) {
+  const walletKey = randomBytes(32).toString('base64url');
+  const {walletId, token} = await admin.createWallet({
+    walletName: `integration-issuer-${randomBytes(6).toString('hex')}`, walletKey, label
+  });
+  created.push({walletId, walletKey});
+  return {call: <T>(method: string, path: string, body?: unknown) => admin.tenant<T>(token, method, path, body)};
+}
+
+/** Reads events until one matches, or fails after the test timeout. */
+async function waitFor(sub: Awaited<ReturnType<ReturnType<typeof createClient>['subscribe']>>,
+  match: (event: {topic: string; state: string | null; recordId: string | null}) => boolean) {
+  for(;;) {
+    const event = (await sub.next())?.data?.walletEvents as {topic: string; state: string | null; recordId: string | null};
+    if(!event) {
+      throw new Error('The event stream ended.');
+    }
+    if(match(event)) {
+      return event;
+    }
+  }
+}
 
 afterAll(async () => {
   for(const {walletId, walletKey} of created) {
@@ -64,6 +110,29 @@ afterAll(async () => {
   }
   await new Promise(resolve => server?.close(resolve));
   await store?.close();
+});
+
+test('accepting an issuer\'s invitation link connects the wallet', async () => {
+  const holder = await walletUser('Holder');
+  const university = await issuer('Example University');
+  const sub = await holder.client.subscribe(WALLET_EVENTS);
+  try {
+    const {invitation_url: url} = await university.call<{invitation_url: string}>('POST',
+      '/out-of-band/create-invitation?auto_accept=true',
+      {handshake_protocols: ['https://didcomm.org/didexchange/1.1']});
+
+    const accepted = await holder.client.call(ACCEPT, {invitation: url});
+    expect(accepted.errors).toBeUndefined();
+    const connection = accepted.data!.acceptInvitation as {id: string; label: string};
+    expect(connection.label).toBe('Example University');
+
+    await waitFor(sub, event => event.topic === 'connections' && event.recordId === connection.id &&
+      (event.state === 'active' || event.state === 'completed'));
+    const list = await holder.client.call(CONNECTIONS);
+    expect(list.data!.connections).toEqual([{id: connection.id, label: 'Example University', state: 'ACTIVE'}]);
+  } finally {
+    sub.close();
+  }
 });
 
 test('a new tenant\'s invitation webhook reaches only that tenant\'s subscription', async () => {

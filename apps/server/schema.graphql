@@ -5,6 +5,30 @@ type Account {
   id: ID!
 }
 
+"""
+A DIDComm connection between this wallet and another party, such as an issuer.
+"""
+type Connection {
+  createdAt: DateTime
+  id: ID!
+
+  """The name the other party gave."""
+  label: String
+  state: ConnectionState!
+}
+
+"""Where a connection stands, from the user's point of view."""
+enum ConnectionState {
+  """The connection is ready."""
+  ACTIVE
+
+  """Setting up the connection failed, or the other party ended it."""
+  FAILED
+
+  """The connection is being set up."""
+  PENDING
+}
+
 """An ISO 8601 date and time, in UTC."""
 scalar DateTime
 
@@ -14,6 +38,11 @@ A JSON value: WebAuthn options and responses, passed through unchanged.
 scalar JSON
 
 type Mutation {
+  """
+  Accepts an out-of-band invitation link or JSON, and connects to the party that sent it. Returns the connection, or null when the invitation sets up no connection.
+  """
+  acceptInvitation(invitation: String!): Connection
+
   """
   Starts creating an account with a new passkey. Returns WebAuthn creation options.
   """
@@ -28,11 +57,19 @@ type Mutation {
   """Verifies the passkey and signs in."""
   finishSignIn(response: JSON!): Account!
 
+  """Deletes a connection from this wallet."""
+  removeConnection(id: ID!): Boolean!
+
   """Ends this browser's session."""
   signOut: Boolean!
 }
 
 type Query {
+  connection(id: ID!): Connection
+
+  """This wallet's connections, newest first."""
+  connections: [Connection!]!
+
   """The signed-in account, or null when signed out."""
   me: Account
 }

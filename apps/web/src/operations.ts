@@ -58,3 +58,31 @@ export const WalletEventsSubscription = graphql(`
     }
   }
 `);
+
+export const ConnectionsQuery = graphql(`
+  query Connections {
+    connections {
+      id
+      label
+      state
+      createdAt
+    }
+  }
+`);
+
+export const AcceptInvitationMutation = graphql(`
+  mutation AcceptInvitation($invitation: String!) {
+    acceptInvitation(invitation: $invitation) {
+      id
+      label
+      state
+      createdAt
+    }
+  }
+`);
+
+export const RemoveConnectionMutation = graphql(`
+  mutation RemoveConnection($id: ID!) {
+    removeConnection(id: $id)
+  }
+`);

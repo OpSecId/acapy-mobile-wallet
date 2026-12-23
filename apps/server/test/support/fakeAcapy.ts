@@ -12,6 +12,10 @@ export interface FakeWallet {
   webhookUrls: string[];
   dispatchType?: string;
   tokens: string[];
+  /** ACA-Py connection records, by ID. */
+  connections: Map<string, Record<string, unknown>>;
+  /** Invitations this wallet received. */
+  received: unknown[];
 }
 
 export function createFakeAcapy() {
@@ -35,6 +39,41 @@ export function createFakeAcapy() {
     return token;
   };
 
+  /** The tenant endpoints the wallet uses, enough to test its GraphQL API. */
+  function tenantApi(wallet: FakeWallet, method: string, url: URL, body: Record<string, unknown>): Response {
+    const {pathname} = url;
+    if(method === 'POST' && pathname === '/out-of-band/receive-invitation') {
+      wallet.received.push(body);
+      if(!Array.isArray(body.handshake_protocols)) {
+        return json(200, {oob_id: randomUUID(), state: 'done'});
+      }
+      const id = randomUUID();
+      wallet.connections.set(id, {
+        connection_id: id, state: 'request', their_label: body.label, created_at: '2026-12-22 21:18:57.123456Z'
+      });
+      return json(200, {oob_id: randomUUID(), state: 'prepare-response', connection_id: id});
+    }
+    if(method === 'GET' && pathname === '/connections') {
+      return json(200, {results: [...wallet.connections.values()]});
+    }
+    const connection = /^\/connections\/([^/]+)$/.exec(pathname);
+    if(connection) {
+      const id = decodeURIComponent(connection[1]!);
+      const record = wallet.connections.get(id);
+      if(!record) {
+        return json(404, {message: 'Record not found'});
+      }
+      if(method === 'GET') {
+        return json(200, record);
+      }
+      if(method === 'DELETE') {
+        wallet.connections.delete(id);
+        return json(200, {});
+      }
+    }
+    return json(200, {wallet_id: wallet.walletId, path: pathname});
+  }
+
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     const {pathname} = new URL(request.url);
@@ -51,7 +90,7 @@ export function createFakeAcapy() {
       if(!wallet || revoked.has(bearer)) {
         return json(401, {message: 'Unauthorized'});
       }
-      return json(200, {wallet_id: wallet.walletId, path: pathname});
+      return tenantApi(wallet, request.method, new URL(request.url), body);
     }
 
     if(request.headers.get('x-api-key') !== FAKE_ADMIN_KEY) {
@@ -60,7 +99,8 @@ export function createFakeAcapy() {
     if(request.method === 'POST' && pathname === '/multitenancy/wallet') {
       const wallet: FakeWallet = {
         walletId: randomUUID(), walletName: String(body.wallet_name), walletKey: String(body.wallet_key),
-        label: String(body.label), webhookUrls: [], tokens: []
+        label: String(body.label), webhookUrls: [], tokens: [],
+        connections: new Map(), received: []
       };
       wallets.set(wallet.walletId, wallet);
       return json(200, {wallet_id: wallet.walletId, token: issue(wallet)});
