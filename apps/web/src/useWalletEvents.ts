@@ -9,8 +9,9 @@ const MAX_EVENTS = 50;
 
 /** Which open queries each webhook topic makes stale. */
 const REFETCH: Record<string, string[]> = {
-  connections: ['Connections'],
-  out_of_band: ['Connections']
+  connections: ['Connections', 'Conversations'],
+  out_of_band: ['Connections'],
+  basicmessages: ['Messages', 'Conversations']
 };
 
 /**

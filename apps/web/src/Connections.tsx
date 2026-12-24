@@ -1,26 +1,26 @@
-import {useMutation, useQuery} from '@apollo/client/react';
+import {useMutation} from '@apollo/client/react';
 import {
   Button, ConnectionRow, Dialog, EmptyState, Sheet, Skeleton, TextField, toasts, type ConnectionState
 } from '@acapy-mobile-wallet/ui';
 import {Link2, Plus, ScanLine} from 'lucide-react';
 import {useState, type FormEvent} from 'react';
-import type {ConnectionsQuery as ConnectionsResult} from './gql/graphql';
-import {AcceptInvitationMutation, ConnectionsQuery, RemoveConnectionMutation} from './operations';
+import {contactDetail, listTime} from './chat';
+import {contactName, useContacts, type Contact} from './contacts';
+import {AcceptInvitationMutation, RemoveConnectionMutation} from './operations';
 import {QrScanner} from './QrScanner';
+import {contactHref} from './useHashRoute';
 
-type Connection = ConnectionsResult['connections'][number];
-
-const ROW_STATE: Record<Connection['state'], ConnectionState> = {ACTIVE: 'active', PENDING: 'pending', FAILED: 'error'};
+const ROW_STATE: Record<Contact['state'], ConnectionState> = {ACTIVE: 'active', PENDING: 'pending', FAILED: 'error'};
 
 const date = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium'});
 
-const nameOf = (connection: {label?: string | null}) => connection.label ?? 'Unnamed connection';
-
-/** The wallet's connections, with adding by link or QR code and removing. */
+/**
+ * The wallet's contacts, most recent activity first, with their last message
+ * and unread count. A contact opens their page; adding is by link or QR code.
+ */
 export function Connections() {
-  const {data, loading, error, refetch} = useQuery(ConnectionsQuery);
+  const {contacts, loading, error, refetch} = useContacts();
   const [adding, setAdding] = useState(false);
-  const [selected, setSelected] = useState<Connection | null>(null);
 
   return (
     <section aria-labelledby="connections-heading">
@@ -29,24 +29,28 @@ export function Connections() {
         <Button size="sm" onPress={() => setAdding(true)}><Plus size={18} aria-hidden="true" />Add</Button>
       </div>
 
-      {loading && !data ? (
+      {loading ? (
         <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading connections">
           <Skeleton className="h-16" /><Skeleton className="h-16" />
         </div>
-      ) : error && !data ? (
+      ) : error ? (
         <div className="flex flex-col items-center gap-3 py-8 text-center">
           <p role="alert" className="text-base text-danger-text">Cannot load your connections.</p>
           <Button variant="secondary" onPress={() => void refetch()}>Try again</Button>
         </div>
-      ) : data?.connections.length ? (
+      ) : contacts?.length ? (
         <ul className="flex flex-col gap-1">
-          {data.connections.map(connection => (
-            <li key={connection.id}>
+          {contacts.map(contact => (
+            <li key={contact.id}>
               <ConnectionRow
-                label={nameOf(connection)}
-                state={ROW_STATE[connection.state]}
-                detail={connection.createdAt ? `Added ${date.format(new Date(connection.createdAt))}` : undefined}
-                onPress={() => setSelected(connection)}
+                label={contact.name}
+                state={ROW_STATE[contact.state]}
+                detail={contactDetail(contact)}
+                time={contact.lastMessage ? listTime(contact.lastMessage.at) : undefined}
+                unreadCount={contact.unreadCount}
+                onPress={() => {
+                  window.location.hash = contactHref(contact.id);
+                }}
               />
             </li>
           ))}
@@ -61,7 +65,6 @@ export function Connections() {
       )}
 
       <AddConnectionSheet isOpen={adding} onOpenChange={setAdding} />
-      {selected && <ConnectionDialog connection={selected} onClose={() => setSelected(null)} />}
     </section>
   );
 }
@@ -88,7 +91,7 @@ function AddConnectionSheet({isOpen, onOpenChange}: {isOpen: boolean; onOpenChan
     if(result && !result.error) {
       const connection = result.data?.acceptInvitation;
       toasts.add({
-        title: connection ? `Connecting to ${nameOf(connection)}` : 'Invitation accepted',
+        title: connection ? `Connecting to ${contactName(connection)}` : 'Invitation accepted',
         tone: 'success'
       }, {timeout: 5000});
       close(false);
@@ -139,9 +142,12 @@ function AddConnectionSheet({isOpen, onOpenChange}: {isOpen: boolean; onOpenChan
   );
 }
 
-function ConnectionDialog({connection, onClose}: {connection: Connection; onClose: () => void}) {
-  const [remove, {loading, error}] = useMutation(RemoveConnectionMutation, {refetchQueries: ['Connections']});
-  const name = nameOf(connection);
+/** A contact's details, and removing them. On the contact's page, behind its info button. */
+export function ContactDetailsDialog({contact, onClose}: {contact: Contact; onClose: () => void}) {
+  const [remove, {loading, error}] = useMutation(RemoveConnectionMutation, {
+    refetchQueries: ['Connections', 'Conversations']
+  });
+  const {name} = contact;
 
   return (
     <Dialog
@@ -156,10 +162,11 @@ function ConnectionDialog({connection, onClose}: {connection: Connection; onClos
             variant="danger"
             isPending={loading}
             onPress={async () => {
-              const result = await remove({variables: {id: connection.id}}).catch(() => null);
+              const result = await remove({variables: {id: contact.id}}).catch(() => null);
               if(result && !result.error) {
                 toasts.add({title: `Removed ${name}`}, {timeout: 5000});
                 close();
+                window.location.hash = '#/connections';
               }
             }}>
             Remove connection
@@ -168,16 +175,17 @@ function ConnectionDialog({connection, onClose}: {connection: Connection; onClos
       )}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
         <dt className="text-fg-muted">Status</dt>
-        <dd className="text-fg">{{ACTIVE: 'Connected', PENDING: 'Connecting', FAILED: 'Failed'}[connection.state]}</dd>
-        {connection.createdAt && (
+        <dd className="text-fg">{{ACTIVE: 'Connected', PENDING: 'Connecting', FAILED: 'Failed'}[contact.state]}</dd>
+        {contact.addedAt && (
           <>
             <dt className="text-fg-muted">Added</dt>
-            <dd className="text-fg">{date.format(new Date(connection.createdAt))}</dd>
+            <dd className="text-fg">{date.format(new Date(contact.addedAt))}</dd>
           </>
         )}
       </dl>
       <p className="mt-4 text-sm text-fg-muted">
-        Removing the connection deletes it from your wallet. Credentials you already hold stay.
+        Removing the connection deletes it and your messages with it from your wallet. Credentials you already hold
+        stay.
       </p>
       {error && <p role="alert" className="mt-3 text-sm text-danger-text">{error.message}</p>}
     </Dialog>
