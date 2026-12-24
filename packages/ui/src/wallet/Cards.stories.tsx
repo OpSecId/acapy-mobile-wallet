@@ -28,6 +28,11 @@ export const ConnectionRows: Story = {
   render: () => (
     <ul className="flex flex-col">
       <li><ConnectionRow label="Example University" state="active" detail="Last used yesterday" onPress={() => {}} /></li>
+      <li>
+        <ConnectionRow label="City Library" state="active" detail="Your card is ready to collect." time="10:42"
+          unreadCount={2} onPress={() => {}} />
+      </li>
+      <li><ConnectionRow label="Acme Corp HR" state="active" detail="You: Thanks!" time="Yesterday" onPress={() => {}} /></li>
       <li><ConnectionRow label="Department of Transport" state="pending" detail="Waiting for a response" /></li>
       <li><ConnectionRow label="Acme Corp" state="error" detail="Could not reach this agent" /></li>
     </ul>
