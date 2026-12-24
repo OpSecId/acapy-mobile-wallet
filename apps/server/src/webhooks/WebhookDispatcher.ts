@@ -1,12 +1,13 @@
 import type {EventBus} from '../events/bus';
 import {errorMessage} from '../log';
+import {BasicMessagesHandler} from './handlers/BasicMessagesHandler';
 import {ConnectionsHandler} from './handlers/ConnectionsHandler';
 import {ACAPY_TOPICS, recordIdOf} from './topics';
 import {NotImplementedHandler, type HandlerDeps, type WebhookEvent, type WebhookHandler} from './WebhookHandler';
 import {WebhookLog, type WebhookLogEntry, type WebhookOutcome} from './WebhookLog';
 
 /** The handlers that implement features. Every other known topic gets NotImplementedHandler. */
-export const FEATURE_HANDLERS: Array<new (deps: HandlerDeps) => WebhookHandler> = [ConnectionsHandler];
+export const FEATURE_HANDLERS: Array<new (deps: HandlerDeps) => WebhookHandler> = [ConnectionsHandler, BasicMessagesHandler];
 
 export interface TopicRegistration {
   topic: string;

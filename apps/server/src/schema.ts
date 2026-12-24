@@ -12,6 +12,10 @@ import type {EventBus, WalletEvent} from './events/bus';
 import type {Presence} from './events/presence';
 import type {ResponseCookies} from './http/cookies';
 import type {RateLimiter} from './limits/RateLimiter';
+import type {MessageSender} from './messages/MessageSender';
+import {
+  MAX_MESSAGE_LENGTH, type ConversationRecord, type MessageRecord, type MessageStore
+} from './messages/MessageStore';
 import {PushSubscriptionError, type PushService} from './push/PushService';
 import type {TopicRegistration, WebhookDispatcher} from './webhooks/WebhookDispatcher';
 import type {WebhookLog, WebhookLogEntry, WebhookOutcome} from './webhooks/WebhookLog';
@@ -48,6 +52,8 @@ export interface Context {
   /** The client's address (an IPv6 /64), the key for per-client rate limits. */
   clientAddress: string;
   limiter: RateLimiter;
+  messages: MessageStore;
+  sender: MessageSender;
 }
 
 const builder = new SchemaBuilder<{
@@ -158,6 +164,52 @@ const WebhookOutcomeRef = builder.enumType('WebhookOutcome', {
   } as const
 });
 
+const MessageDirectionRef = builder.enumType('MessageDirection', {
+  values: {
+    RECEIVED: {value: 'received', description: 'From the other party.'},
+    SENT: {value: 'sent', description: 'From this wallet.'}
+  } as const
+});
+
+const MessageStatusRef = builder.enumType('MessageStatus', {
+  values: {
+    RECEIVED: {value: 'received', description: 'A message from the other party.'},
+    PENDING: {value: 'pending', description: 'Waiting to be sent; retried automatically.'},
+    SENT: {value: 'sent', description: 'Handed to the agent. Basic messages have no delivery receipt.'},
+    FAILED: {value: 'failed', description: 'Could not be sent. retryMessage tries again.'}
+  } as const
+});
+
+const MessageRef = builder.objectRef<MessageRecord>('Message').implement({
+  description: 'A DIDComm basic message to or from a connection.',
+  fields: t => ({
+    id: t.exposeID('id'),
+    connectionId: t.exposeID('connectionId'),
+    direction: t.field({type: MessageDirectionRef, resolve: message => message.direction}),
+    content: t.exposeString('content'),
+    status: t.field({type: MessageStatusRef, resolve: message => message.status}),
+    createdAt: t.expose('createdAt', {type: 'DateTime', description: 'When it was received, or written.'}),
+    sentAt: t.field({
+      type: 'DateTime', nullable: true,
+      description: 'The sender\'s time for received messages; when it was handed to the agent for sent ones.',
+      resolve: message => message.sentAt
+    })
+  })
+});
+
+const ConversationRef = builder.objectRef<ConversationRecord>('Conversation').implement({
+  description: 'The basic messages with one connection.',
+  fields: t => ({
+    connectionId: t.exposeID('connectionId'),
+    preview: t.exposeString('preview', {description: 'The start of the last message.'}),
+    lastMessageId: t.exposeID('lastMessageId'),
+    lastDirection: t.field({type: MessageDirectionRef, resolve: c => c.lastDirection}),
+    lastStatus: t.field({type: MessageStatusRef, resolve: c => c.lastStatus}),
+    lastMessageAt: t.expose('lastMessageAt', {type: 'DateTime'}),
+    unreadCount: t.exposeInt('unreadCount')
+  })
+});
+
 const WebhookLogEntryRef = builder.objectRef<WebhookLogEntry>('WebhookLogEntry').implement({
   description: 'A webhook call from the agent for the signed-in wallet, for the developer view.',
   fields: t => ({
@@ -209,6 +261,16 @@ function requireTenant(ctx: Context): TenantApi {
 }
 
 const isNotFound = (error: unknown) => error instanceof AcapyError && error.status === 404;
+
+/** The signed-in wallet's ID. */
+function requireWallet(ctx: Context): string {
+  if(!ctx.session) {
+    throw authError('Not signed in.');
+  }
+  return ctx.session.tenant.walletId;
+}
+
+const messageNotFound = () => new GraphQLError('No such message.', {extensions: {code: 'NOT_FOUND'}});
 
 const notFound = () => new GraphQLError('No such connection.', {extensions: {code: 'NOT_FOUND'}});
 
@@ -285,6 +347,23 @@ builder.queryType({
         return results.map(toConnection)
           .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
       }
+    }),
+    conversations: t.field({
+      type: [ConversationRef],
+      description: 'This wallet\'s basic message conversations, most recent first.',
+      resolve: (_root, _args, ctx) => ctx.messages.conversations(requireWallet(ctx))
+    }),
+    messages: t.field({
+      type: [MessageRef],
+      description: 'Basic messages with a connection, newest first.',
+      args: {
+        connectionId: t.arg.id({required: true}),
+        limit: t.arg.int({defaultValue: 50, description: 'At most 200.'}),
+        before: t.arg.id({description: 'Only messages older than this message ID, for the next page.'})
+      },
+      resolve: (_root, {connectionId, limit, before}, ctx) => ctx.messages.list(requireWallet(ctx), String(connectionId), {
+        limit: limit ?? 50, before: before ? String(before) : null
+      })
     }),
     connection: t.field({
       type: ConnectionRef,
@@ -409,6 +488,9 @@ builder.mutationType({
         } catch(error) {
           throw isNotFound(error) ? notFound() : error;
         }
+        const walletId = requireWallet(ctx);
+        ctx.sender.forget(walletId, String(id));
+        await ctx.messages.removeConnection(walletId, String(id));
         return true;
       }
     }),
@@ -441,6 +523,58 @@ builder.mutationType({
         }
         return push.unsubscribe(account.id, endpoint);
       }
+    }),
+    sendMessage: t.field({
+      type: MessageRef,
+      description: `Sends a basic message to a connection, at most ${MAX_MESSAGE_LENGTH} characters. ` +
+        'Returns it as PENDING at once; walletEvents reports it SENT or FAILED.',
+      args: {connectionId: t.arg.id({required: true}), content: t.arg.string({required: true})},
+      resolve: async (_root, {connectionId, content}, ctx) => {
+        const walletId = requireWallet(ctx);
+        if(!content.trim()) {
+          throw new GraphQLError('The message is empty.', {extensions: {code: 'BAD_USER_INPUT'}});
+        }
+        if(content.length > MAX_MESSAGE_LENGTH) {
+          throw new GraphQLError(`A message can be at most ${MAX_MESSAGE_LENGTH} characters.`,
+            {extensions: {code: 'BAD_USER_INPUT'}});
+        }
+        // Also proves the connection is this wallet's: a tenant sees only its own.
+        try {
+          await requireTenant(ctx)('GET', connectionPath(String(connectionId)));
+        } catch(error) {
+          throw isNotFound(error) ? notFound() : error;
+        }
+        const message = await ctx.messages.compose(walletId, String(connectionId), content);
+        ctx.sender.enqueue(message);
+        return message;
+      }
+    }),
+    retryMessage: t.field({
+      type: MessageRef,
+      description: 'Sends a FAILED message again.',
+      args: {id: t.arg.id({required: true})},
+      resolve: async (_root, {id}, ctx) => {
+        const walletId = requireWallet(ctx);
+        const message = await ctx.messages.get(walletId, String(id));
+        if(!message) {
+          throw messageNotFound();
+        }
+        if(message.status !== 'failed') {
+          throw new GraphQLError('Only a message that failed can be sent again.', {extensions: {code: 'BAD_USER_INPUT'}});
+        }
+        const retried = await ctx.messages.update(walletId, message.id, {status: 'pending', attempts: 0});
+        if(!retried) {
+          throw messageNotFound();
+        }
+        ctx.sender.enqueue(retried);
+        return retried;
+      }
+    }),
+    markConversationRead: t.field({
+      type: 'Boolean',
+      description: 'Marks the messages with a connection as read. False when there are none.',
+      args: {connectionId: t.arg.id({required: true})},
+      resolve: (_root, {connectionId}, ctx) => ctx.messages.markRead(requireWallet(ctx), String(connectionId))
     }),
     clearWebhookLog: t.field({
       type: 'Boolean',

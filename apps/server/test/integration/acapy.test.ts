@@ -37,6 +37,10 @@ const ACCEPT = 'mutation AcceptInvitation($invitation: String!) { acceptInvitati
 const CONNECTIONS = 'query Connections { connections { id label state } }';
 const ADD_PUSH = 'mutation AddPushSubscription($subscription: PushSubscriptionInput!) { ' +
   'addPushSubscription(subscription: $subscription) }';
+const SEND = 'mutation SendMessage($connectionId: ID!, $content: String!) { ' +
+  'sendMessage(connectionId: $connectionId, content: $content) { id status } }';
+const MESSAGES = 'query Messages($connectionId: ID!) { messages(connectionId: $connectionId) { ' +
+  'id direction content status } }';
 const PUSH_ENDPOINT = 'https://push.test/integration';
 const pushes: Array<{endpoint: string; payload: unknown}> = [];
 const WALLET_EVENTS = DOCS.find(doc => doc.startsWith('subscription'))!;
@@ -51,7 +55,7 @@ beforeAll(async () => {
 
   store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   app = createApp({
-    persistedDocuments: Object.fromEntries([...DOCS, ACCEPT, CONNECTIONS, ADD_PUSH]
+    persistedDocuments: Object.fromEntries([...DOCS, ACCEPT, CONNECTIONS, ADD_PUSH, SEND, MESSAGES]
       .map(doc => [sha256Hex(doc), doc])),
     store,
     auth: {rpId: RP_ID, rpName: 'Integration', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
@@ -208,4 +212,44 @@ test('with no app open, a new connection reaches the wallet\'s push subscription
     .toContainEqual({endpoint: PUSH_ENDPOINT, payload: {
       topic: 'connections', state: expect.stringMatching(/^(active|completed)$/), recordId: connection.id
     }});
+});
+
+test('two wallets on this server exchange basic messages through the agent', async () => {
+  const alex = await walletUser('Alex Messages');
+  const sam = await walletUser('Sam Messages');
+  const alexEvents = await alex.client.subscribe(WALLET_EVENTS);
+  const samEvents = await sam.client.subscribe(WALLET_EVENTS);
+  try {
+    const {invitation_url: url} = await app.tenants.call<{invitation_url: string}>(alex.session.tenant,
+      alex.session.tenantToken, token => app.auth.saveTenantToken(alex.sessionToken, token),
+      'POST', '/out-of-band/create-invitation?auto_accept=true',
+      {handshake_protocols: ['https://didcomm.org/didexchange/1.1']});
+    const accepted = await sam.client.call(ACCEPT, {invitation: url});
+    expect(accepted.errors).toBeUndefined();
+    const samConnection = (accepted.data!.acceptInvitation as {id: string}).id;
+    const ready = (event: {topic: string; state: string | null}) =>
+      event.topic === 'connections' && (event.state === 'active' || event.state === 'completed');
+    await waitFor(samEvents, event => ready(event) && event.recordId === samConnection);
+    const alexConnection = (await waitFor(alexEvents, ready)).recordId!;
+
+    const sent = await sam.client.call(SEND, {connectionId: samConnection, content: 'Hello from Sam'});
+    expect(sent.data!.sendMessage).toMatchObject({status: 'PENDING'});
+    await waitFor(alexEvents, event => event.topic === 'basicmessages' && event.state === 'received');
+    const alexMessages = await alex.client.call(MESSAGES, {connectionId: alexConnection});
+    expect(alexMessages.data!.messages).toEqual([expect.objectContaining({
+      direction: 'RECEIVED', content: 'Hello from Sam', status: 'RECEIVED'
+    })]);
+
+    await alex.client.call(SEND, {connectionId: alexConnection, content: 'Hi Sam'});
+    await waitFor(samEvents, event => event.topic === 'basicmessages' && event.state === 'received');
+    const samMessages = await sam.client.call(MESSAGES, {connectionId: samConnection});
+    expect((samMessages.data!.messages as Array<{direction: string; content: string; status: string}>)
+      .map(({direction, content, status}) => ({direction, content, status}))).toEqual([
+      {direction: 'RECEIVED', content: 'Hi Sam', status: 'RECEIVED'},
+      {direction: 'SENT', content: 'Hello from Sam', status: 'SENT'}
+    ]);
+  } finally {
+    alexEvents.close();
+    samEvents.close();
+  }
 });

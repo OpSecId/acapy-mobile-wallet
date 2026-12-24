@@ -15,6 +15,8 @@ import {readCookie, ResponseCookies} from './http/cookies';
 import {clientAddress} from './limits/clientAddress';
 import {DEFAULT_RATE_LIMITS, RateLimiter, type RateLimitSettings} from './limits/RateLimiter';
 import {silentLogger, type Logger} from './log';
+import {MessageSender, type MessageSenderSettings} from './messages/MessageSender';
+import {MessageStore} from './messages/MessageStore';
 import {Notifier} from './notifications/Notifier';
 import {PushService, type PushSettings} from './push/PushService';
 import {schema, type Context, type CookieSettings, type TenantApi} from './schema';
@@ -52,6 +54,8 @@ export interface AppOptions {
   logger?: Logger;
   /** Retention and size limits of each wallet's webhook log. */
   webhookLog?: Partial<WebhookLogSettings>;
+  /** Retries of basic messages that could not be sent. */
+  messageSender?: Partial<MessageSenderSettings>;
   /** Who can create a wallet, and the rate limits on creating wallets and signing in. */
   registration?: {
     /** Defaults to open. */
@@ -83,7 +87,7 @@ const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_-]+)\/?$/;
  */
 export function createApp({
   persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, push: pushSettings, secureCookies,
-  logger = silentLogger(), webhookLog: webhookLogSettings, registration = {}
+  logger = silentLogger(), webhookLog: webhookLogSettings, registration = {}, messageSender: messageSenderSettings
 }: AppOptions) {
   const acapy = new AcapyAdmin({
     adminUrl: acapySettings.adminUrl, apiKey: acapySettings.adminApiKey, fetch: acapySettings.fetch
@@ -103,7 +107,13 @@ export function createApp({
   const notifier = new Notifier(presence, push, logger.child({module: 'notifications'}));
   const webhookLog = new WebhookLog(store, webhookLogSettings);
   const webhookLogger = logger.child({module: 'webhooks'});
-  const dispatcher = new WebhookDispatcher({tenants, notifier, logger: webhookLogger, events, webhookLog});
+  const messages = new MessageStore(store);
+  const sender = new MessageSender({
+    messages, tenants, events, logger: logger.child({module: 'messages'})
+  }, messageSenderSettings);
+  const dispatcher = new WebhookDispatcher({
+    tenants, notifier, logger: webhookLogger, events, webhookLog, messages, sender
+  });
   const handleWebhook = createWebhookHandler({
     secret: webhooks.secret,
     log: webhookLogger,
@@ -151,7 +161,9 @@ export function createApp({
         cookies,
         cookieSettings,
         clientAddress,
-        limiter
+        limiter,
+        messages,
+        sender
       };
     },
     plugins: [
@@ -182,7 +194,7 @@ export function createApp({
     return new Response('Not found', {status: 404});
   });
 
-  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter};
+  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter, messages, sender};
 }
 
 export type App = ReturnType<typeof createApp>;

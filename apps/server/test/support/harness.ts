@@ -35,7 +35,8 @@ export const sha256Hex = (text: string) => 'sha256:' + createHash('sha256').upda
  * by endpoint: a status of 400 or more fails it, as a real push service does.
  */
 export async function startServer(documents: string[], {
-  secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201, logger, webhookLog, registration = {}
+  secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201, logger, webhookLog, registration = {},
+  messageSender
 }: {
   secureCookies?: boolean;
   sessionTtlMs?: number;
@@ -44,6 +45,7 @@ export async function startServer(documents: string[], {
   webhookLog?: Partial<WebhookLogSettings>;
   /** Rate limits not given are effectively off. */
   registration?: AppOptions['registration'];
+  messageSender?: AppOptions['messageSender'];
 } = {}) {
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   const manifest = Object.fromEntries(documents.map(doc => [sha256Hex(doc), doc]));
@@ -67,7 +69,8 @@ export async function startServer(documents: string[], {
     secureCookies,
     logger,
     webhookLog,
-    registration: {...registration, rateLimits: {...UNLIMITED, ...registration.rateLimits}}
+    registration: {...registration, rateLimits: {...UNLIMITED, ...registration.rateLimits}},
+    messageSender
   });
   return {app, store, acapy, pushes};
 }

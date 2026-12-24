@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {createApp} from './app';
 import {loadConfig} from './config';
-import {createLogger, type Logger} from './log';
+import {createLogger, errorMessage, type Logger} from './log';
 import {openStore} from './store';
 
 function loadManifest(path: string, log: Logger): Record<string, string> {
@@ -24,10 +24,17 @@ if(config.store.uri.startsWith('sqlite://') && !config.store.uri.includes(':memo
 }
 const store = await openStore(config.store);
 const persistedDocuments = loadManifest(config.persistedDocumentsPath, logger);
-const {handler} = createApp({
+const {handler, sender} = createApp({
   persistedDocuments, store, auth: config.auth, acapy: config.acapy, webhooks: config.webhooks, push: config.push,
   secureCookies: config.secureCookies, logger, registration: config.registration
 });
+
+// Messages still pending when the server last stopped.
+sender.resume().then(count => {
+  if(count > 0) {
+    logger.info({count}, 'resumed sending pending messages');
+  }
+}, error => logger.error({err: errorMessage(error)}, 'could not resume pending messages'));
 
 createServer(handler).listen(config.port, config.host, () => {
   logger.info({

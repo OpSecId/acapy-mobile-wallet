@@ -16,7 +16,12 @@ export interface FakeWallet {
   connections: Map<string, Record<string, unknown>>;
   /** Invitations this wallet received. */
   received: unknown[];
+  /** Basic messages the wallet handed to the agent for a ready connection. */
+  sent: Array<{connectionId: string; content: unknown}>;
 }
+
+// ACA-Py's ConnRecord.is_ready; it answers 200 for other states but sends nothing.
+const READY = new Set(['active', 'completed', 'response']);
 
 export function createFakeAcapy() {
   const wallets = new Map<string, FakeWallet>();
@@ -55,6 +60,18 @@ export function createFakeAcapy() {
     }
     if(method === 'GET' && pathname === '/connections') {
       return json(200, {results: [...wallet.connections.values()]});
+    }
+    const send = /^\/connections\/([^/]+)\/send-message$/.exec(pathname);
+    if(method === 'POST' && send) {
+      const id = decodeURIComponent(send[1]!);
+      const record = wallet.connections.get(id);
+      if(!record) {
+        return json(404, {message: 'Record not found'});
+      }
+      if(READY.has(String(record.state))) {
+        wallet.sent.push({connectionId: id, content: body.content});
+      }
+      return json(200, {});
     }
     const connection = /^\/connections\/([^/]+)$/.exec(pathname);
     if(connection) {
@@ -100,7 +117,7 @@ export function createFakeAcapy() {
       const wallet: FakeWallet = {
         walletId: randomUUID(), walletName: String(body.wallet_name), walletKey: String(body.wallet_key),
         label: String(body.label), webhookUrls: [], tokens: [],
-        connections: new Map(), received: []
+        connections: new Map(), received: [], sent: []
       };
       wallets.set(wallet.walletId, wallet);
       return json(200, {wallet_id: wallet.walletId, token: issue(wallet)});

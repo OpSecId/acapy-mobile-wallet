@@ -1,7 +1,7 @@
 import {randomBytes} from 'node:crypto';
 import {CATEGORY} from '../auth/records';
 import {withSession, type Store} from '../store';
-import {redactPayload} from './redact';
+import {redactWebhookPayload} from './redact';
 
 export type WebhookOutcome = 'handled' | 'ignored' | 'not_implemented' | 'unknown_topic' | 'error';
 
@@ -57,7 +57,7 @@ export class WebhookLog {
   }
 
   async record(entry: Omit<WebhookLogEntry, 'payload' | 'payloadTruncated'> & {payload: unknown}): Promise<WebhookLogEntry> {
-    const redacted = JSON.stringify(redactPayload(entry.payload)) ?? 'null';
+    const redacted = JSON.stringify(redactWebhookPayload(entry.topic, entry.payload)) ?? 'null';
     const truncated = Buffer.byteLength(redacted) > this.settings.maxPayloadBytes;
     const stored: WebhookLogEntry = {
       ...entry,
