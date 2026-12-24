@@ -3,6 +3,7 @@ import {PinoLogWriter} from '@graphql-hive/logger/writers/pino';
 import {useCSRFPrevention} from '@graphql-yoga/plugin-csrf-prevention';
 import {usePersistedOperations} from '@graphql-yoga/plugin-persisted-operations';
 import {createServerAdapter} from '@whatwg-node/server';
+import {hkdfSync} from 'node:crypto';
 import {createYoga} from 'graphql-yoga';
 import {AcapyAdmin} from './acapy/AcapyAdmin';
 import {TenantService} from './acapy/TenantService';
@@ -24,6 +25,8 @@ import {Notifier} from './notifications/Notifier';
 import {PushService, type PushSettings} from './push/PushService';
 import {schema, type Context, type CookieSettings, type TenantApi} from './schema';
 import type {Store} from './store';
+import type {EmailSender, SmsSender} from './accountVerification/senders';
+import {AccountVerificationService} from './accountVerification/AccountVerificationService';
 import {WebhookDispatcher} from './webhooks/WebhookDispatcher';
 import {WebhookLog, type WebhookLogSettings} from './webhooks/WebhookLog';
 
@@ -67,6 +70,8 @@ export interface AppOptions {
    * `fetcher` replaces the network, for tests.
    */
   links?: {allowLocalhost?: boolean; fetcher?: PublicFetcher};
+  /** How codes reach the email addresses and phone numbers that verify accounts. Without a sender, that kind is off. */
+  accountVerification?: {email?: EmailSender; sms?: SmsSender; codeTtlMs?: number};
   /** Who can create a wallet, and the rate limits on creating wallets and signing in. */
   registration?: {
     /** Defaults to open. */
@@ -99,7 +104,7 @@ const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_-]+)\/?$/;
 export function createApp({
   persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, push: pushSettings, secureCookies,
   logger = silentLogger(), webhookLog: webhookLogSettings, registration = {}, messageSender: messageSenderSettings,
-  shortLinks: shortLinkSettings = {}, links = {}
+  shortLinks: shortLinkSettings = {}, links = {}, accountVerification: accountVerificationSettings = {}
 }: AppOptions) {
   const acapy = new AcapyAdmin({
     adminUrl: acapySettings.adminUrl, apiKey: acapySettings.adminApiKey, fetch: acapySettings.fetch
@@ -125,6 +130,14 @@ export function createApp({
   const fetcher = links.fetcher ?? createPublicFetcher({allowLocalhost: links.allowLocalhost});
   const messages = new MessageStore(store);
   const contacts = new ContactStore(store);
+  const accountVerification = new AccountVerificationService(store, limiter,
+    logger.child({module: 'account-verification'}), {
+      ...accountVerificationSettings,
+      // Its own key, derived from the master secret like the VAPID keys.
+      secret: Buffer.from(hkdfSync('sha256', webhooks.secret, '', 'acapy-mobile-wallet/account-verification', 32))
+        .toString('base64url'),
+      appName: authSettings.rpName
+    });
   const sender = new MessageSender({
     messages, tenants, events, logger: logger.child({module: 'messages'})
   }, messageSenderSettings);
@@ -183,7 +196,8 @@ export function createApp({
         sender,
         shortLinks,
         fetcher,
-        contacts
+        contacts,
+        accountVerification
       };
     },
     plugins: [
@@ -243,7 +257,8 @@ export function createApp({
     return new Response(null, {status: 302, headers: {...noStore, location: record.invitationUrl}});
   }
 
-  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter, messages, sender, shortLinks, contacts};
+  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter, messages, sender, shortLinks, contacts,
+    accountVerification};
 }
 
 export type App = ReturnType<typeof createApp>;

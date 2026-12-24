@@ -17,10 +17,10 @@ import {describe, expect, test} from 'vitest';
 import {createApolloClient} from '../src/apollo';
 import manifest from '../src/gql/persisted-documents.json';
 import {
-  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConnectionsQuery, ConversationsQuery,
-  CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation, MarkConversationReadMutation, MeQuery,
-  MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation, UpdateContactMutation, WebhookLogQuery,
-  WebhookTopicsQuery
+  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConfirmEmailMutation, ConnectionsQuery,
+  ConversationsQuery, CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation,
+  MarkConversationReadMutation, MeQuery, MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation,
+  StartEmailVerificationMutation, UpdateContactMutation, AccountVerificationChannelsQuery, WebhookLogQuery, WebhookTopicsQuery
 } from '../src/operations';
 import {toContacts} from '../src/contacts';
 
@@ -33,6 +33,7 @@ interface SentRequest {
 }
 
 async function setup() {
+  const outbox: Array<{to: string; subject: string; text: string}> = [];
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   const acapy = createFakeAcapy();
   const app = createApp({
@@ -43,6 +44,9 @@ async function setup() {
     webhooks: {secret: 'test-webhook-secret', baseUrl: 'http://wallet.test'},
     push: {publicKey: 'test-public-key', privateKey: 'test-private-key', subject: 'mailto:test@example.org'},
     secureCookies: false,
+    accountVerification: {email: async message => {
+      outbox.push(message);
+    }}
   });
   const sent: SentRequest[] = [];
   const jar = new Map<string, string>();
@@ -65,7 +69,7 @@ async function setup() {
   };
   const {handler} = app;
   const client = createApolloClient({uri: 'http://localhost/graphql', fetch: browserFetch});
-  return {client, sent, app, acapy, handler, close: () => store.close()};
+  return {client, sent, app, acapy, handler, outbox, close: () => store.close()};
 }
 
 describe('passkeys through Apollo Client', () => {
@@ -252,6 +256,29 @@ describe('contacts through Apollo Client', () => {
     const cached = await client.query({query: ConnectionsQuery, fetchPolicy: 'cache-only'});
     expect(toContacts(cached.data!.connections, [])[0]).toMatchObject({
       name: 'Library', theirName: 'City Library', notes: 'Card number on the back.'
+    });
+    await close();
+  });
+});
+
+describe('verifying the account through Apollo Client', () => {
+  test('an emailed code verifies the account, and the cached account shows it', async () => {
+    const {client, outbox, close} = await setup();
+    const authenticator = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+    expect((await client.query({query: AccountVerificationChannelsQuery})).data!.accountVerificationChannels)
+      .toMatchObject({email: true, phone: false});
+    expect((await client.query({query: MeQuery, fetchPolicy: 'network-only'})).data!.me).toMatchObject({verified: false});
+
+    const started = await client.mutate({mutation: StartEmailVerificationMutation, variables: {email: 'Alex@Example.org'}});
+    expect(started.data!.startEmailVerification.sentTo).toBe('alex@example.org');
+    const code = outbox.at(-1)!.text.match(/\d{6}/)![0];
+    await client.mutate({mutation: ConfirmEmailMutation, variables: {code}});
+    // The account is normalized by id: Me shows the verified address without a refetch.
+    expect((await client.query({query: MeQuery, fetchPolicy: 'cache-only'})).data!.me).toMatchObject({
+      verified: true, email: {value: 'alex@example.org'}, phone: null
     });
     await close();
   });

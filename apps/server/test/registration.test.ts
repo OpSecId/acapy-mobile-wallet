@@ -56,7 +56,10 @@ describe('rate limiter', () => {
     beginSignIn: {limit: 1, windowMs: 1000},
     newWallet: {limit: 1, windowMs: 120_000},
     shortLink: {limit: 1, windowMs: 1000},
-    createInvitation: {limit: 1, windowMs: 1000}
+    createInvitation: {limit: 1, windowMs: 1000},
+    accountVerificationCode: {limit: 1, windowMs: 1000},
+    accountVerificationTarget: {limit: 1, windowMs: 1000},
+    sms: {limit: 1, windowMs: 1000}
   };
 
   test('allows the limit in a window, then says how long to wait, then allows again', () => {

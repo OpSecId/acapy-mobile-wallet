@@ -9,7 +9,7 @@ export type {Logger};
  */
 const SECRET_FIELDS = [
   'token', 'tenantToken', 'walletKey', 'privateKey', 'secret', 'webhookSecret', 'adminApiKey', 'apiKey',
-  'endpoint', 'cookie', 'authorization', 'x-api-key', 'p256dh', 'auth', 'sessionToken', 'ceremonyToken'
+  'endpoint', 'cookie', 'authorization', 'x-api-key', 'p256dh', 'auth', 'sessionToken', 'ceremonyToken', 'authToken'
 ];
 
 export const REDACT_PATHS = SECRET_FIELDS.flatMap(field => {
