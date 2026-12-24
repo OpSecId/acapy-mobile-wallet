@@ -17,11 +17,15 @@ export interface TopicRegistration {
 /**
  * Routes each webhook to its topic's handler, records the call in the
  * wallet's webhook log, then publishes it live to the wallet's open apps.
- * Handling runs in the background so ACA-Py gets its response at once.
+ * Handling runs in the background so ACA-Py gets its response at once. Each
+ * wallet's webhooks are handled one at a time, in the order they came, so its
+ * apps see a record's states in order; different wallets run in parallel.
  */
 export class WebhookDispatcher {
   private readonly handlers = new Map<string, WebhookHandler>();
   private readonly pending = new Set<Promise<void>>();
+  /** Each wallet's last webhook in flight, which its next one waits for. */
+  private readonly queues = new Map<string, Promise<void>>();
 
   constructor(
     private readonly deps: HandlerDeps & {events: EventBus; webhookLog: WebhookLog},
@@ -58,11 +62,19 @@ export class WebhookDispatcher {
       state: typeof payload.state === 'string' ? payload.state : null,
       recordId: recordIdOf(topic, payload)
     };
-    const task = this.handle(event).then(() => {}, error => {
+    // Never rejects, so a failed webhook does not stop the ones after it.
+    const previous = this.queues.get(walletId) ?? Promise.resolve();
+    const task = previous.then(() => this.handle(event)).then(() => {}, error => {
       this.deps.logger.error({walletId, topic, err: errorMessage(error)}, 'webhook could not be recorded');
     });
+    this.queues.set(walletId, task);
     this.pending.add(task);
-    void task.finally(() => this.pending.delete(task));
+    void task.finally(() => {
+      this.pending.delete(task);
+      if(this.queues.get(walletId) === task) {
+        this.queues.delete(walletId);
+      }
+    });
   }
 
   /** Waits for webhooks in flight. For tests and shutdown. */
