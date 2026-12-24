@@ -1,7 +1,8 @@
 /**
  * Against the real dev agent ("pnpm acapy:up"): creates a tenant through
  * registration, uses its token, and checks that the agent's webhook reaches
- * that tenant's subscription through a real HTTP server.
+ * that tenant's subscription through a real HTTP server, or its push
+ * subscriptions (through a fake push service) when no app is open.
  */
 import {createServer, type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
@@ -10,6 +11,7 @@ import {afterAll, beforeAll, expect, test} from 'vitest';
 import {randomBytes} from 'node:crypto';
 import {AcapyAdmin} from '../../src/acapy/AcapyAdmin';
 import {createApp} from '../../src/app';
+import {deriveVapidKeys} from '../../src/push/vapid';
 import {generateStoreKey, openStore, type Store} from '../../src/store';
 import {DOCS, register} from '../support/flows';
 import {createClient, ORIGIN, RP_ID, sha256Hex} from '../support/harness';
@@ -33,6 +35,10 @@ let admin: AcapyAdmin;
 
 const ACCEPT = 'mutation AcceptInvitation($invitation: String!) { acceptInvitation(invitation: $invitation) { id label state } }';
 const CONNECTIONS = 'query Connections { connections { id label state } }';
+const ADD_PUSH = 'mutation AddPushSubscription($subscription: PushSubscriptionInput!) { ' +
+  'addPushSubscription(subscription: $subscription) }';
+const PUSH_ENDPOINT = 'https://push.test/integration';
+const pushes: Array<{endpoint: string; payload: unknown}> = [];
 const WALLET_EVENTS = DOCS.find(doc => doc.startsWith('subscription'))!;
 const created: Array<{walletId: string; walletKey: string}> = [];
 
@@ -45,7 +51,8 @@ beforeAll(async () => {
 
   store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   app = createApp({
-    persistedDocuments: Object.fromEntries([...DOCS, ACCEPT, CONNECTIONS].map(doc => [sha256Hex(doc), doc])),
+    persistedDocuments: Object.fromEntries([...DOCS, ACCEPT, CONNECTIONS, ADD_PUSH]
+      .map(doc => [sha256Hex(doc), doc])),
     store,
     auth: {rpId: RP_ID, rpName: 'Integration', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
     acapy: {
@@ -54,6 +61,12 @@ beforeAll(async () => {
       walletLabel: 'Integration Test'
     },
     webhooks: {secret: env('MOBILE_WALLET_WEBHOOK_SECRET'), baseUrl: `http://${WEBHOOK_HOST}:${port}`},
+    push: {
+      ...deriveVapidKeys(env('MOBILE_WALLET_WEBHOOK_SECRET')), subject: 'mailto:test@example.org', allowedHosts: ['push.test'],
+      send: async ({endpoint}, payload) => {
+        pushes.push({endpoint, payload: JSON.parse(payload)});
+      }
+    },
     secureCookies: false,
     logging: false
   });
@@ -173,4 +186,26 @@ test('a new tenant\'s invitation webhook reaches only that tenant\'s subscriptio
     sub.close();
     otherSub.close();
   }
+});
+
+test('with no app open, a new connection reaches the wallet\'s push subscription', async () => {
+  const holder = await walletUser('Push Holder');
+  const university = await issuer('Push University');
+  const added = await holder.client.call(ADD_PUSH, {subscription: {
+    endpoint: PUSH_ENDPOINT,
+    p256dh: Buffer.concat([Buffer.from([4]), randomBytes(64)]).toString('base64url'),
+    auth: randomBytes(16).toString('base64url')
+  }});
+  expect(added.errors).toBeUndefined();
+
+  const {invitation_url: url} = await university.call<{invitation_url: string}>('POST',
+    '/out-of-band/create-invitation?auto_accept=true',
+    {handshake_protocols: ['https://didcomm.org/didexchange/1.1']});
+  const accepted = await holder.client.call(ACCEPT, {invitation: url});
+  const connection = accepted.data!.acceptInvitation as {id: string};
+
+  await expect.poll(() => pushes.filter(push => push.endpoint === PUSH_ENDPOINT), {timeout: 10_000})
+    .toContainEqual({endpoint: PUSH_ENDPOINT, payload: {
+      topic: 'connections', state: expect.stringMatching(/^(active|completed)$/), recordId: connection.id
+    }});
 });

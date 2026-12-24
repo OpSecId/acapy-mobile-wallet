@@ -1,4 +1,5 @@
 import {fileURLToPath} from 'node:url';
+import {deriveVapidKeys, vapidSubject} from './push/vapid';
 
 const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));
 
@@ -13,6 +14,7 @@ function required(name: string): string {
 /** Server settings, from MOBILE_WALLET_* environment variables. */
 export function loadConfig() {
   const origin = process.env.MOBILE_WALLET_ORIGIN ?? 'http://localhost:5173';
+  const webhookSecret = required('MOBILE_WALLET_WEBHOOK_SECRET');
   return {
     host: process.env.MOBILE_WALLET_HOST ?? '127.0.0.1',
     port: Number(process.env.MOBILE_WALLET_PORT ?? 4000),
@@ -35,8 +37,12 @@ export function loadConfig() {
       walletLabel: process.env.MOBILE_WALLET_WALLET_LABEL ?? 'ACA-Py Mobile Wallet'
     },
     webhooks: {
-      secret: required('MOBILE_WALLET_WEBHOOK_SECRET'),
+      secret: webhookSecret,
       baseUrl: process.env.MOBILE_WALLET_WEBHOOK_BASE_URL ?? 'http://host.docker.internal:4000'
+    },
+    push: {
+      ...deriveVapidKeys(webhookSecret),
+      subject: vapidSubject(process.env.MOBILE_WALLET_VAPID_SUBJECT, origin)
     },
     secureCookies: origin.startsWith('https://')
   };

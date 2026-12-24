@@ -30,11 +30,13 @@
     "@simplewebauthn/server": "^14.2.1",
     "@whatwg-node/server": "^0.13.3",
     "graphql": "^17.1.0",
-    "graphql-yoga": "^6.2.0"
+    "graphql-yoga": "^6.2.0",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22",
+    "@types/web-push": "^3.6.4",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
     "tsx": "^4.23.16",

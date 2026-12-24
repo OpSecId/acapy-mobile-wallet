@@ -86,3 +86,21 @@ export const RemoveConnectionMutation = graphql(`
     removeConnection(id: $id)
   }
 `);
+
+export const PushPublicKeyQuery = graphql(`
+  query PushPublicKey {
+    pushPublicKey
+  }
+`);
+
+export const AddPushSubscriptionMutation = graphql(`
+  mutation AddPushSubscription($subscription: PushSubscriptionInput!) {
+    addPushSubscription(subscription: $subscription)
+  }
+`);
+
+export const RemovePushSubscriptionMutation = graphql(`
+  mutation RemovePushSubscription($endpoint: String!) {
+    removePushSubscription(endpoint: $endpoint)
+  }
+`);

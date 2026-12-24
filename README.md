@@ -6,9 +6,9 @@ ACA-Py agent. Each wallet user gets an ACA-Py subwallet; the server talks to
 ACA-Py's admin API and receives its webhooks, and the browser talks only to the
 server.
 
-> Status: early. Passkey accounts, ACA-Py subwallets, live agent events and
-> connections (by invitation link or QR code) work; receiving credentials is
-> next.
+> Status: early. Passkey accounts, ACA-Py subwallets, live agent events,
+> connections (by invitation link or QR code) and notifications while the app
+> is closed (Web Push) work; credentials are being planned.
 
 ## Planned architecture
 
@@ -66,6 +66,29 @@ Connections are added from an out-of-band invitation, pasted as a link or
 JSON or scanned as a QR code. The server parses the invitation itself and does
 not follow short links. QR codes are read with the browser's BarcodeDetector,
 or a zxing polyfill whose wasm is served from the app, not from a CDN.
+
+## Notifications (Web Push)
+
+When none of a wallet's apps is open, events worth the user's attention go to
+the browsers that turned on notifications in the app. Today that is a new
+connection becoming active; the rules are in `apps/server/src/push/rules.ts`.
+An app counts as open while its `walletEvents` subscription is connected.
+
+The push carries only the event's topic, state and record ID, so the browser
+vendor's push service sees no labels or credential data, and the service
+worker (`apps/web/public/sw.js`) shows generic text. The server posts only to
+https endpoints at the major browsers' push services, and deletes a
+subscription when its push service answers 404 or 410. Signing out removes
+the browser's subscription.
+
+The server's VAPID key pair, which identifies it to push services, is derived
+from `MOBILE_WALLET_WEBHOOK_SECRET` under its own label, so there is no key to
+store. Rotating the webhook secret therefore also ends every push
+subscription; users turn notifications on again. Push services contact the
+server's operator at `MOBILE_WALLET_VAPID_SUBJECT` (a `mailto:` or `https:`
+URL, not on localhost), which defaults to the wallet's origin when that is
+public https. On iPhone and iPad, notifications work only once the app is
+added to the Home Screen.
 
 ## Trusted documents
 
