@@ -87,6 +87,38 @@ describe('webhooks', () => {
     expect((await sub.next())!.data!.walletEvents).toMatchObject({recordId: 'cred-1'});
   });
 
+  test('one wallet\'s events reach it in the order they came, while other wallets go on', async () => {
+    const server = await setup();
+    const alex = await user(server, 'Alex');
+    const sam = await user(server, 'Sam');
+    const alexEvents = await alex.client.subscribe(WALLET_EVENTS);
+    const samEvents = await sam.client.subscribe(WALLET_EVENTS);
+    cleanup.push(alexEvents.close, samEvents.close);
+    // Hold back the log write of Alex's first event, so his second would overtake it.
+    const log = server.app.webhookLog;
+    const record = log.record.bind(log);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => release = resolve);
+    let first = true;
+    log.record = async entry => {
+      if(first && entry.walletId === alex.walletId) {
+        first = false;
+        await held;
+      }
+      return record(entry);
+    };
+
+    await webhook(server, 'connections', {...CONNECTION, state: 'request'}, signed(alex.walletId));
+    await webhook(server, 'connections', {...CONNECTION, state: 'active'}, signed(alex.walletId));
+    await webhook(server, 'out_of_band', {oob_id: 'oob-1', state: 'initial'}, signed(sam.walletId));
+    expect((await samEvents.next())!.data!.walletEvents).toMatchObject({topic: 'out_of_band'});
+
+    release();
+    expect((await alexEvents.next())!.data!.walletEvents).toMatchObject({state: 'request'});
+    expect((await alexEvents.next())!.data!.walletEvents).toMatchObject({state: 'active'});
+    await server.app.dispatcher.drain();
+  });
+
   test('rejects a missing or wrong key, and one tenant\'s key used for another tenant', async () => {
     const server = await setup();
     const alex = await user(server, 'Alex');
