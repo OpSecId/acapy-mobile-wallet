@@ -44,6 +44,17 @@ who the user is. Sessions live on the server, in the Askar store; the browser
 holds an HttpOnly, SameSite=Strict cookie. Open the app at
 `http://localhost:5173` (not `127.0.0.1`): passkeys are bound to the hostname.
 
+The sign-in screen has one main button. On a browser used with a wallet
+before it is "Sign in with a passkey", elsewhere "Create a wallet"; the other
+action is a link below it. The browser remembers only that it was used before
+(no name or account), and forgets it when its passkey turns out not to be
+registered. Creating a wallet goes straight to the passkey prompt; the server
+names the wallet from two curated word lists, such as "Amber Falcon"
+(`apps/server/src/auth/names.ts`). Right after, the app offers once to name
+it; users can also rename it in Settings. Renaming also renames the passkey
+where the browser supports the WebAuthn Signal API. A sign-in that finds no
+passkey offers to create a wallet in place.
+
 The server's Askar store (SQLite in development, Postgres by URI in production)
 is encrypted with `MOBILE_WALLET_STORE_KEY`. Losing that key loses the store.
 

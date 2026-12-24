@@ -4,7 +4,7 @@ import {GraphQLError} from 'graphql';
 import {AcapyError} from './acapy/AcapyAdmin';
 import {toConnection, type ConnRecord, type Connection} from './acapy/connections';
 import {InvitationError, parseInvitation} from './acapy/invitations';
-import {authError, type AuthService, type ResolvedSession} from './auth/AuthService';
+import {authError, type AuthService, type PasskeyUserDetails, type ResolvedSession} from './auth/AuthService';
 import type {AccountRecord} from './auth/records';
 import type {EventBus, WalletEvent} from './events/bus';
 import type {Presence} from './events/presence';
@@ -79,6 +79,24 @@ const AccountRef = builder.objectRef<AccountRecord>('Account').implement({
     createdAt: t.expose('createdAt', {type: 'DateTime'})
   })
 });
+
+const PasskeyUserDetailsRef = builder.objectRef<PasskeyUserDetails>('PasskeyUserDetails').implement({
+  description: 'What the browser needs to rename the account\'s passkey (PublicKeyCredential.signalCurrentUserDetails).',
+  fields: t => ({
+    rpId: t.exposeString('rpId'),
+    userId: t.exposeString('userId', {description: 'The WebAuthn user handle, base64url.'}),
+    name: t.exposeString('name'),
+    displayName: t.exposeString('displayName')
+  })
+});
+
+const AccountRenamedRef = builder.objectRef<{account: AccountRecord; passkey: PasskeyUserDetails}>('AccountRenamed')
+  .implement({
+    fields: t => ({
+      account: t.field({type: AccountRef, resolve: result => result.account}),
+      passkey: t.field({type: PasskeyUserDetailsRef, resolve: result => result.passkey})
+    })
+  });
 
 const WalletEventRef = builder.objectRef<WalletEvent>('WalletEvent').implement({
   description: 'An event from the ACA-Py agent for the signed-in wallet.',
@@ -268,9 +286,21 @@ builder.queryType({
 
 builder.mutationType({
   fields: t => ({
+    renameAccount: t.field({
+      type: AccountRenamedRef,
+      description: 'Renames the signed-in account (1 to 64 characters).',
+      args: {displayName: t.arg.string({required: true})},
+      resolve: async (_root, {displayName}, {account, auth}) => {
+        if(!account) {
+          throw authError('Not signed in.');
+        }
+        return auth.renameAccount(account.id, displayName);
+      }
+    }),
     beginRegistration: t.field({
       type: 'JSON',
-      description: 'Starts creating an account with a new passkey. Returns WebAuthn creation options.',
+      description: 'Starts creating an account with a new passkey. Returns WebAuthn creation options. ' +
+        'An empty name gets a generated one, such as "Amber Falcon".',
       args: {displayName: t.arg.string({required: true})},
       resolve: async (_root, {displayName}, ctx) => {
         const {options, ceremonyToken} = await ctx.auth.beginRegistration(displayName);

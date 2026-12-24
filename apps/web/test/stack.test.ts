@@ -18,7 +18,7 @@ import {createApolloClient} from '../src/apollo';
 import manifest from '../src/gql/persisted-documents.json';
 import {
   BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, FinishRegistrationMutation,
-  FinishSignInMutation, MeQuery, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
+  FinishSignInMutation, MeQuery, RenameAccountMutation, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
 } from '../src/operations';
 
 const ORIGIN = 'http://localhost:5173';
@@ -139,6 +139,26 @@ describe('developer tools through Apollo Client', () => {
     await client.mutate({mutation: ClearWebhookLogMutation});
     const cleared = await client.query({query: WebhookLogQuery, variables: {limit: 10}, fetchPolicy: 'network-only'});
     expect(cleared.data!.webhookLog).toEqual([]);
+    await close();
+  });
+});
+
+describe('account names through Apollo Client', () => {
+  test('renaming updates the cached account and returns the passkey details', async () => {
+    const {client, close} = await setup();
+    const authenticator = new SoftAuthenticator(ORIGIN, 'localhost');
+    // The app sends no name: the server generates one, such as "Amber Falcon".
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: ''}});
+    await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+    const me = await client.query({query: MeQuery, fetchPolicy: 'network-only'});
+    expect(me.data?.me?.displayName).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+$/);
+
+    const renamed = await client.mutate({mutation: RenameAccountMutation, variables: {displayName: 'Alex'}});
+    expect(renamed.data!.renameAccount.passkey).toEqual({__typename: 'PasskeyUserDetails', rpId: 'localhost',
+      userId: authenticator.credentials[0]!.userHandle, name: 'Alex', displayName: 'Alex'});
+    // The account is normalized by id, so Me shows the new name without a refetch.
+    expect((await client.query({query: MeQuery, fetchPolicy: 'cache-only'})).data?.me?.displayName).toBe('Alex');
     await close();
   });
 });

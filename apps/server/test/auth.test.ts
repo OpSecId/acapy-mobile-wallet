@@ -2,7 +2,11 @@ import {afterEach, describe, expect, test} from 'vitest';
 import type {PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON} from '@simplewebauthn/server';
 import {SoftAuthenticator} from './support/softAuthenticator';
 import {createClient, ORIGIN, RP_ID, sha256Hex, startServer} from './support/harness';
+import {ADJECTIVES, generateWalletName, NOUNS} from '../src/auth/names';
 import {BEGIN_REG, BEGIN_SIGN_IN, DOCS, FINISH_REG, FINISH_SIGN_IN, ME, register, SIGN_OUT} from './support/flows';
+
+const RENAME = 'mutation RenameAccount($displayName: String!) { renameAccount(displayName: $displayName) { ' +
+  'account { id displayName } passkey { rpId userId name displayName } } }';
 
 let close: (() => Promise<unknown>) | undefined;
 afterEach(async () => {
@@ -11,11 +15,69 @@ afterEach(async () => {
 });
 
 async function setup(options?: Parameters<typeof startServer>[1]) {
-  const {app, store} = await startServer(DOCS, options);
+  const {app, store} = await startServer([...DOCS, RENAME], options);
   close = () => store.close();
   return {client: createClient(app.handler), authenticator: new SoftAuthenticator(ORIGIN, RP_ID), app};
 }
 
+
+describe('account names', () => {
+  test('a wallet created without a name gets a generated one, on the passkey and the account', async () => {
+    const {client, authenticator} = await setup();
+    const begin = await client.call(BEGIN_REG, {displayName: '   '});
+    const options = begin.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON;
+    const [adjective, noun] = options.user.name.split(' ');
+    expect(ADJECTIVES).toContain(adjective);
+    expect(NOUNS).toContain(noun);
+    expect(options.user.displayName).toBe(options.user.name);
+    const finish = await client.call(FINISH_REG, {response: authenticator.register(options)});
+    expect(finish.data!.finishRegistration).toMatchObject({displayName: options.user.name});
+  });
+
+  test('generated names pair an adjective with a noun, all within the length limit', () => {
+    expect(generateWalletName(() => 0)).toBe('Amber Anchor');
+    expect(generateWalletName(n => n - 1)).toBe('Woven Willow');
+    for(const adjective of ADJECTIVES) {
+      for(const noun of NOUNS) {
+        expect(`${adjective} ${noun}`.length).toBeLessThanOrEqual(64);
+      }
+    }
+  });
+
+  test('the word lists have no repeats, and give over 2,000 names', () => {
+    expect(new Set(ADJECTIVES).size).toBe(ADJECTIVES.length);
+    expect(new Set(NOUNS).size).toBe(NOUNS.length);
+    expect(ADJECTIVES.length * NOUNS.length).toBeGreaterThan(2000);
+  });
+
+  test('renaming needs a signed-in user', async () => {
+    const {client} = await setup();
+    const result = await client.call(RENAME, {displayName: 'Alex'});
+    expect(result.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
+  });
+
+  test('renames the account and returns the passkey details for the browser', async () => {
+    const {client, authenticator} = await setup();
+    await register(client, authenticator, 'Amber Falcon');
+    const result = await client.call(RENAME, {displayName: '  Alex  '});
+    const renamed = result.data!.renameAccount as {
+      account: {displayName: string}; passkey: {rpId: string; userId: string; name: string; displayName: string};
+    };
+    expect(renamed.account.displayName).toBe('Alex');
+    expect(renamed.passkey).toEqual({
+      rpId: RP_ID, userId: authenticator.credentials[0]!.userHandle, name: 'Alex', displayName: 'Alex'
+    });
+    expect((await client.call(ME)).data!.me).toMatchObject({displayName: 'Alex'});
+  });
+
+  test.each([['empty', '   '], ['too long', 'x'.repeat(65)]])('rejects a name that is %s', async (_case, name) => {
+    const {client, authenticator} = await setup();
+    await register(client, authenticator, 'Alex');
+    const result = await client.call(RENAME, {displayName: name});
+    expect(result.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect((await client.call(ME)).data!.me).toMatchObject({displayName: 'Alex'});
+  });
+});
 
 describe('passkey registration', () => {
   test('creates an account, signs in, and me returns it', async () => {
@@ -112,7 +174,24 @@ describe('passkey sign-in and sign-out', () => {
     const finish = await client.call(FINISH_SIGN_IN, {
       response: stranger.authenticate(begin.data!.beginSignIn as PublicKeyCredentialRequestOptionsJSON)
     });
-    expect(finish.errors?.[0]?.extensions?.code).toBe('UNAUTHENTICATED');
+    expect(finish.errors?.[0]).toMatchObject({
+      message: 'This passkey isn\'t registered with this wallet.', extensions: {code: 'PASSKEY_NOT_REGISTERED'}
+    });
+  });
+
+  test('a known passkey with a bad signature gets the generic error, not PASSKEY_NOT_REGISTERED', async () => {
+    const {client, authenticator} = await setup();
+    await register(client, authenticator);
+    await client.call(SIGN_OUT);
+    const begin = await client.call(BEGIN_SIGN_IN);
+    const response = authenticator.authenticate(begin.data!.beginSignIn as PublicKeyCredentialRequestOptionsJSON);
+    const signature = Buffer.from(response.response.signature, 'base64url');
+    signature[signature.length - 1]! ^= 0xff;
+    response.response.signature = signature.toString('base64url');
+    const finish = await client.call(FINISH_SIGN_IN, {response});
+    expect(finish.errors?.[0]).toMatchObject({
+      message: 'The passkey could not be verified.', extensions: {code: 'UNAUTHENTICATED'}
+    });
   });
 
   test('rejects a replayed assertion (signature counter did not increase)', async () => {

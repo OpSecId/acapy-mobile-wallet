@@ -1,3 +1,4 @@
+import {CombinedGraphQLErrors} from '@apollo/client/errors';
 import {useApolloClient, useMutation} from '@apollo/client/react';
 import {startAuthentication, startRegistration, WebAuthnError} from '@simplewebauthn/browser';
 import type {
@@ -9,15 +10,32 @@ import {
   BeginRegistrationMutation, BeginSignInMutation, FinishRegistrationMutation, FinishSignInMutation,
   RemovePushSubscriptionMutation, SignOutMutation
 } from './operations';
+import {clearDeviceHint, setDeviceHint} from './deviceHint';
 import {stopPush} from './push';
+
+/**
+ * How a sign-in or registration ended without success. `cancelled` covers
+ * "no passkey found" too: browsers report both the same way, on purpose.
+ */
+export type AuthFailure = 'cancelled' | 'notRegistered' | 'error';
+
+function classify(error: unknown): AuthFailure {
+  if(error instanceof WebAuthnError && error.code === 'ERROR_CEREMONY_ABORTED') {
+    return 'cancelled';
+  }
+  if(error instanceof DOMException && error.name === 'NotAllowedError') {
+    return 'cancelled'; // cancelled, timed out, or no passkey for this site
+  }
+  if(CombinedGraphQLErrors.is(error) && error.errors.some(e => e.extensions?.code === 'PASSKEY_NOT_REGISTERED')) {
+    return 'notRegistered';
+  }
+  return 'error';
+}
 
 /** A message for the user, or null when they cancelled the passkey prompt. */
 function describeError(error: unknown): string | null {
-  if(error instanceof WebAuthnError && error.code === 'ERROR_CEREMONY_ABORTED') {
+  if(classify(error) === 'cancelled') {
     return null;
-  }
-  if(error instanceof DOMException && error.name === 'NotAllowedError') {
-    return null; // cancelled or timed out
   }
   return error instanceof Error ? error.message : 'Something went wrong.';
 }
@@ -33,15 +51,30 @@ export function useAuth() {
   const [removePush] = useMutation(RemovePushSubscriptionMutation);
   const [pending, setPending] = useState<'register' | 'signIn' | 'signOut' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{kind: 'register' | 'signIn'; reason: AuthFailure} | null>(null);
+  // In memory only: the "Name your wallet" card shows once, right after creating a wallet.
+  const [justRegistered, setJustRegistered] = useState(false);
 
   async function run(kind: NonNullable<typeof pending>, fn: () => Promise<void>) {
     setPending(kind);
     setError(null);
+    setFailure(null);
     try {
       await fn();
+      if(kind !== 'signOut') {
+        setDeviceHint();
+      }
+      setJustRegistered(kind === 'register');
       // Everything cached belonged to the previous session.
       await client.resetStore();
     } catch(e) {
+      const reason = classify(e);
+      if(kind !== 'signOut') {
+        setFailure({kind, reason});
+      }
+      if(kind === 'signIn' && reason === 'notRegistered') {
+        clearDeviceHint(); // the hint said "signed in here before", and that passkey is gone
+      }
       setError(describeError(e));
     } finally {
       setPending(null);
@@ -51,7 +84,13 @@ export function useAuth() {
   return {
     pending,
     error,
-    register: (displayName: string) => run('register', async () => {
+    /** How the last sign-in or registration failed, for the sign-in screen's fallback. */
+    failure,
+    /** Whether a wallet was just created in this session, and the name prompt not yet answered. */
+    justRegistered,
+    dismissNamePrompt: () => setJustRegistered(false),
+    /** An empty name gets a generated one from the server, such as "Amber Falcon". */
+    register: (displayName = '') => run('register', async () => {
       const begin = await beginRegistration({variables: {displayName}});
       const optionsJSON = begin.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON;
       const response: RegistrationResponseJSON = await startRegistration({optionsJSON});

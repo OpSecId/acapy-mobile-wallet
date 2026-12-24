@@ -1,19 +1,31 @@
-import {Button, TextField, useBrand} from '@acapy-mobile-wallet/ui';
+import {Button, useBrand} from '@acapy-mobile-wallet/ui';
 import {browserSupportsWebAuthn} from '@simplewebauthn/browser';
 import {TriangleAlert} from 'lucide-react';
-import {useState, type FormEvent} from 'react';
+import {useState} from 'react';
+import {hasDeviceHint, leadingAction, type LeadingAction} from './deviceHint';
 import type {useAuth} from './useAuth';
 
-/** Signed-out screen: create a wallet with a new passkey, or sign in with one. */
+const linkClass = 'rounded-sm font-medium text-accent-text underline-offset-2 hover:underline ' +
+  'focus-visible:focus-ring disabled:opacity-50 disabled:no-underline';
+
+/**
+ * Signed-out screen: one main button and one link. It leads with signing in
+ * on a browser used with a wallet before, and with creating a wallet
+ * elsewhere. Creating goes straight to the passkey prompt; the wallet gets a
+ * dated name, renamed in Settings. A sign-in that finds no passkey offers to
+ * create one, in place.
+ */
 export function Welcome({auth}: {auth: ReturnType<typeof useAuth>}) {
   const brand = useBrand();
-  const [name, setName] = useState('');
   const supported = browserSupportsWebAuthn();
+  const [hint] = useState(hasDeviceHint);
 
-  function onCreate(e: FormEvent) {
-    e.preventDefault();
-    void auth.register(name);
-  }
+  const signInMissed = auth.failure?.kind === 'signIn' && auth.failure.reason !== 'error';
+  const lead: LeadingAction = signInMissed ? 'create' : leadingAction(hint);
+  const leadPending = lead === 'create' ? 'register' : 'signIn';
+  const busy = auth.pending !== null;
+  const signIn = () => void auth.signIn();
+  const create = () => void auth.register();
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-8 px-6 py-12">
@@ -30,33 +42,38 @@ export function Welcome({auth}: {auth: ReturnType<typeof useAuth>}) {
         </p>
       )}
 
-      <form onSubmit={onCreate} className="flex flex-col gap-3">
-        <TextField
-          label="Your name"
-          description="Shown on your passkey, to tell it apart from others. Optional."
-          value={name}
-          onChange={setName}
-          maxLength={64}
-          autoComplete="name"
-        />
-        <Button type="submit" size="lg" isFullWidth isPending={auth.pending === 'register'}
-          isDisabled={!supported || (auth.pending !== null && auth.pending !== 'register')}>
-          Create a wallet
+      <div className="flex flex-col items-center gap-4">
+        {signInMissed && (
+          <p role="status" className="animate-fade-in text-center text-base text-fg">
+            {auth.failure?.reason === 'notRegistered' ?
+              'That passkey isn’t registered with this wallet. You can create a new wallet instead.' :
+              'No passkey found on this device? Create a new wallet in one step.'}
+          </p>
+        )}
+        {/* The key remounts the button when the fallback appears, so it takes focus then, not on load. */}
+        <Button
+          key={signInMissed ? 'fallback' : 'lead'}
+          autoFocus={signInMissed}
+          size="lg"
+          isFullWidth
+          isDisabled={!supported || (busy && auth.pending !== leadPending)}
+          isPending={auth.pending === leadPending}
+          onPress={lead === 'create' ? create : signIn}>
+          {lead === 'create' ? 'Create a wallet' : 'Sign in with a passkey'}
         </Button>
-      </form>
-
-      <div className="flex flex-col gap-3">
-        <div aria-hidden="true" className="flex items-center gap-3 text-sm text-fg-muted">
-          <span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" />
-        </div>
-        <Button variant="secondary" size="lg" isFullWidth onPress={() => void auth.signIn()}
-          isPending={auth.pending === 'signIn'}
-          isDisabled={!supported || (auth.pending !== null && auth.pending !== 'signIn')}>
-          Sign in with a passkey
-        </Button>
+        <p className="text-center text-sm text-fg-muted">
+          {lead === 'signIn' ? 'New here? ' : signInMissed ? 'Or ' : 'Already have a wallet? '}
+          <button type="button" className={linkClass} disabled={!supported || busy}
+            onClick={lead === 'create' ? signIn : create}>
+            {auth.pending !== null && auth.pending !== leadPending ? 'Waiting for your passkey\u2026' :
+              lead === 'signIn' ? 'Create a wallet' : signInMissed ? 'try signing in again' : 'Sign in with a passkey'}
+          </button>
+        </p>
       </div>
 
-      {auth.error && <p role="alert" className="text-center text-sm text-danger-text">{auth.error}</p>}
+      {auth.error && auth.failure?.reason !== 'notRegistered' && (
+        <p role="alert" className="animate-fade-in text-center text-sm text-danger-text">{auth.error}</p>
+      )}
     </main>
   );
 }

@@ -139,3 +139,21 @@ export const ClearWebhookLogMutation = graphql(`
     clearWebhookLog
   }
 `);
+
+export const RenameAccountMutation = graphql(`
+  mutation RenameAccount($displayName: String!) {
+    renameAccount(displayName: $displayName) {
+      account {
+        id
+        displayName
+        createdAt
+      }
+      passkey {
+        rpId
+        userId
+        name
+        displayName
+      }
+    }
+  }
+`);

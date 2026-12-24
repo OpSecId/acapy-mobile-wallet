@@ -5,6 +5,11 @@ type Account {
   id: ID!
 }
 
+type AccountRenamed {
+  account: Account!
+  passkey: PasskeyUserDetails!
+}
+
 """
 A DIDComm connection between this wallet and another party, such as an issuer.
 """
@@ -49,7 +54,7 @@ type Mutation {
   addPushSubscription(subscription: PushSubscriptionInput!): Boolean!
 
   """
-  Starts creating an account with a new passkey. Returns WebAuthn creation options.
+  Starts creating an account with a new passkey. Returns WebAuthn creation options. An empty name gets a generated one, such as "Amber Falcon".
   """
   beginRegistration(displayName: String!): JSON!
 
@@ -73,8 +78,23 @@ type Mutation {
   """
   removePushSubscription(endpoint: String!): Boolean!
 
+  """Renames the signed-in account (1 to 64 characters)."""
+  renameAccount(displayName: String!): AccountRenamed!
+
   """Ends this browser's session."""
   signOut: Boolean!
+}
+
+"""
+What the browser needs to rename the account's passkey (PublicKeyCredential.signalCurrentUserDetails).
+"""
+type PasskeyUserDetails {
+  displayName: String!
+  name: String!
+  rpId: String!
+
+  """The WebAuthn user handle, base64url."""
+  userId: String!
 }
 
 """A browser's Web Push subscription, from PushSubscription.toJSON()."""
