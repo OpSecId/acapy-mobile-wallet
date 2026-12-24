@@ -13,7 +13,7 @@ export default tseslint.config(
     languageOptions: {globals: {...globals.browser, ...globals.node}}
   },
   {
-    files: ['public/sw.js'],
+    files: ['src/sw/sw.ts'],
     languageOptions: {globals: globals.serviceworker}
   }
 );

@@ -1,5 +1,6 @@
 import {useApolloClient, useMutation} from '@apollo/client/react';
 import {useCallback, useEffect, useState} from 'react';
+import {registerSW} from 'virtual:pwa-register';
 import {AddPushSubscriptionMutation, PushPublicKeyQuery, RemovePushSubscriptionMutation} from './operations';
 
 /**
@@ -11,12 +12,16 @@ export type PushStatus = 'checking' | 'unsupported' | 'denied' | 'off' | 'on';
 const supported = () => typeof window !== 'undefined' && 'serviceWorker' in navigator &&
   'PushManager' in window && 'Notification' in window;
 
-/** Registers the service worker and follows its "open this section" messages. */
+/**
+ * Registers the service worker (offline shell and notifications) and follows
+ * its "open this section" messages. A new version takes over at the next
+ * launch.
+ */
 export function registerServiceWorker(): void {
   if(!('serviceWorker' in navigator)) {
     return;
   }
-  void navigator.serviceWorker.register('/sw.js').catch(() => {});
+  registerSW({immediate: true});
   navigator.serviceWorker.addEventListener('message', event => {
     const data = event.data as {type?: unknown; path?: unknown} | null;
     if(data?.type === 'navigate' && typeof data.path === 'string' && data.path.startsWith('#/')) {
