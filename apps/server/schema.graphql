@@ -56,6 +56,9 @@ type Mutation {
   """Starts signing in with a passkey. Returns WebAuthn request options."""
   beginSignIn: JSON!
 
+  """Deletes the signed-in wallet's webhook log."""
+  clearWebhookLog: Boolean!
+
   """Verifies the new passkey, creates the account and signs in."""
   finishRegistration(response: JSON!): Account!
 
@@ -99,6 +102,22 @@ type Query {
   The server's VAPID public key (base64url), the applicationServerKey for PushManager.subscribe.
   """
   pushPublicKey: String!
+
+  """
+  The signed-in wallet's recent webhook calls, newest first. Kept for 7 days, at most 500.
+  """
+  webhookLog(
+    """Only entries older than this entry ID, for the next page."""
+    before: ID
+
+    """At most 200."""
+    limit: Int = 50
+  ): [WebhookLogEntry!]!
+
+  """
+  Every agent webhook topic this server registers, and whether a feature handles it.
+  """
+  webhookTopics: [WebhookTopic!]!
 }
 
 type Subscription {
@@ -117,5 +136,56 @@ type WalletEvent {
   state: String
 
   """The webhook topic, such as connections or out_of_band."""
+  topic: String!
+}
+
+"""
+A webhook call from the agent for the signed-in wallet, for the developer view.
+"""
+type WebhookLogEntry {
+  durationMs: Float!
+  error: String
+  handler: String
+
+  """Sortable: newer entries have greater IDs."""
+  id: ID!
+  outcome: WebhookOutcome!
+
+  """
+  The webhook body with secret-looking fields redacted; a string when it was cut short.
+  """
+  payload: JSON
+  payloadTruncated: Boolean!
+  receivedAt: DateTime!
+  recordId: String
+  state: String
+  summary: String
+  topic: String!
+}
+
+"""What the server did with a webhook."""
+enum WebhookOutcome {
+  """Its handler failed."""
+  ERROR
+
+  """A feature handled it."""
+  HANDLED
+
+  """Its handler had nothing to do for this state."""
+  IGNORED
+
+  """No feature handles this topic yet."""
+  NOT_IMPLEMENTED
+
+  """The topic is not one this server knows."""
+  UNKNOWN_TOPIC
+}
+
+"""An agent webhook topic and the handler registered for it."""
+type WebhookTopic {
+  handler: String!
+
+  """Whether a feature handles this topic yet."""
+  implemented: Boolean!
   topic: String!
 }

@@ -17,8 +17,14 @@ export interface ProvisionedTenant {
   token: string;
 }
 
+/** Calls one tenant's ACA-Py API. */
+export type TenantCall = <T>(method: string, path: string, body?: unknown) => Promise<T>;
+
 /** Creates ACA-Py subwallets for accounts and issues their tokens. */
 export class TenantService {
+  /** Tokens for work without a session, such as webhook handling. Memory only. */
+  private readonly backgroundTokens = new Map<string, string>();
+
   constructor(
     private readonly store: Store,
     private readonly acapy: AcapyAdmin,
@@ -54,6 +60,35 @@ export class TenantService {
     const entry = await withSession(this.store,
       session => session.fetch({category: CATEGORY.tenant, name: accountId, isJson: true}));
     return entry ? entry.value as unknown as TenantRecord : null;
+  }
+
+  async forWallet(walletId: string): Promise<TenantRecord | null> {
+    const [entry] = await withSession(this.store, session => session.fetchAll({
+      category: CATEGORY.tenant, tagFilter: {walletId}, limit: 1, isJson: true
+    }));
+    return entry ? entry.value as unknown as TenantRecord : null;
+  }
+
+  /**
+   * A wallet's tenant API for work without a signed-in session, such as
+   * handling its webhooks. Looks the tenant up and fetches a token on first
+   * use; the token stays in memory and is refreshed when ACA-Py rejects it.
+   */
+  apiForWallet(walletId: string): TenantCall {
+    return async <T>(method: string, path: string, body?: unknown) => {
+      const tenant = await this.forWallet(walletId);
+      if(!tenant) {
+        throw new Error('No tenant for this wallet.');
+      }
+      let token = this.backgroundTokens.get(walletId);
+      if(!token) {
+        token = await this.newToken(tenant);
+        this.backgroundTokens.set(walletId, token);
+      }
+      return this.call<T>(tenant, token, async fresh => {
+        this.backgroundTokens.set(walletId, fresh);
+      }, method, path, body);
+    };
   }
 
   async newToken(tenant: TenantRecord): Promise<string> {

@@ -1,8 +1,10 @@
 /** A server in process with an in-memory store, and a client with a cookie jar. */
 import {createHash} from 'node:crypto';
 import {CSRF_HEADER, createApp} from '../../src/app';
+import type {Logger} from '../../src/log';
 import type {PushSender} from '../../src/push/PushService';
 import {deriveVapidKeys} from '../../src/push/vapid';
+import type {WebhookLogSettings} from '../../src/webhooks/WebhookLog';
 import {generateStoreKey, openStore} from '../../src/store';
 import {createFakeAcapy, FAKE_ADMIN_KEY, FAKE_ADMIN_URL} from './fakeAcapy';
 
@@ -27,10 +29,14 @@ export const sha256Hex = (text: string) => 'sha256:' + createHash('sha256').upda
  * Starts the app with a fake push service. `pushStatus` answers each push
  * by endpoint: a status of 400 or more fails it, as a real push service does.
  */
-export async function startServer(documents: string[], {secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201}: {
+export async function startServer(documents: string[], {
+  secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201, logger, webhookLog
+}: {
   secureCookies?: boolean;
   sessionTtlMs?: number;
   pushStatus?: (endpoint: string) => number;
+  logger?: Logger;
+  webhookLog?: Partial<WebhookLogSettings>;
 } = {}) {
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   const manifest = Object.fromEntries(documents.map(doc => [sha256Hex(doc), doc]));
@@ -52,7 +58,8 @@ export async function startServer(documents: string[], {secureCookies = false, s
     webhooks: {secret: WEBHOOK_SECRET, baseUrl: WEBHOOK_BASE_URL},
     push: {...VAPID, subject: 'mailto:test@example.org', allowedHosts: [PUSH_HOST], send},
     secureCookies,
-    logging: false
+    logger,
+    webhookLog
   });
   return {app, store, acapy, pushes};
 }

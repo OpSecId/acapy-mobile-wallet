@@ -7,7 +7,6 @@ import {getVapidHeaders} from 'web-push';
 import {CSRF_HEADER} from '../src/app';
 import {tenantWebhookKey} from '../src/events/webhooks';
 import {DEFAULT_PUSH_HOSTS} from '../src/push/PushService';
-import {shouldNotify} from '../src/push/rules';
 import {deriveVapidKeys, vapidSubject} from '../src/push/vapid';
 import {createClient, ORIGIN, PUSH_HOST, RP_ID, sha256Hex, startServer, WEBHOOK_SECRET} from './support/harness';
 import {DOCS, register, SIGN_OUT, WALLET_EVENTS} from './support/flows';
@@ -64,6 +63,12 @@ function webhook(server: Server, walletId: string, topic: string, body: unknown)
   }));
 }
 
+/** Waits for webhook handling, then for the pushes it started. */
+async function settle(server: Server) {
+  await server.app.dispatcher.drain();
+  await server.app.push.drain();
+}
+
 const ACTIVE = {connection_id: 'conn-1', state: 'active', their_label: 'Example University'};
 
 describe('VAPID keys', () => {
@@ -94,19 +99,6 @@ describe('VAPID keys', () => {
     expect(vapidSubject(undefined, 'https://wallet.example/app')).toBe('https://wallet.example');
     expect(vapidSubject(undefined, 'http://localhost:5173')).toBe('mailto:wallet-admin@example.org');
     expect(vapidSubject(undefined, 'https://localhost:5173')).toBe('mailto:wallet-admin@example.org');
-  });
-});
-
-describe('push rules', () => {
-  test('a connection that becomes usable is worth a notification', () => {
-    expect(shouldNotify({topic: 'connections', state: 'active'})).toBe(true);
-    expect(shouldNotify({topic: 'connections', state: 'completed'})).toBe(true);
-  });
-
-  test('intermediate states and other topics are not', () => {
-    expect(shouldNotify({topic: 'connections', state: 'request'})).toBe(false);
-    expect(shouldNotify({topic: 'connections', state: null})).toBe(false);
-    expect(shouldNotify({topic: 'out_of_band', state: 'done'})).toBe(false);
   });
 });
 
@@ -193,7 +185,7 @@ describe('push delivery', () => {
     await alex.client.call(ADD_PUSH, {subscription: laptop});
 
     expect((await webhook(server, alex.walletId, 'connections', ACTIVE)).status).toBe(204);
-    await server.app.push.drain();
+    await settle(server);
 
     const payload = {topic: 'connections', state: 'active', recordId: 'conn-1'};
     expect(server.pushes).toHaveLength(2);
@@ -209,7 +201,7 @@ describe('push delivery', () => {
     await alex.client.call(ADD_PUSH, {subscription: subscription()});
     await webhook(server, alex.walletId, 'connections', {...ACTIVE, state: 'request'});
     await webhook(server, alex.walletId, 'out_of_band', {oob_id: 'oob-1', state: 'done'});
-    await server.app.push.drain();
+    await settle(server);
     expect(server.pushes).toEqual([]);
   });
 
@@ -221,13 +213,13 @@ describe('push delivery', () => {
     const open = await alex.client.subscribe(WALLET_EVENTS);
     await webhook(server, alex.walletId, 'connections', ACTIVE);
     expect((await open.next())!.data!.walletEvents).toMatchObject({topic: 'connections', state: 'active'});
-    await server.app.push.drain();
+    await settle(server);
     expect(server.pushes).toEqual([]);
 
     open.close();
     await expect.poll(async () => {
       await webhook(server, alex.walletId, 'connections', {...ACTIVE, connection_id: 'conn-2'});
-      await server.app.push.drain();
+      await settle(server);
       return server.pushes.length;
     }).toBeGreaterThan(0);
   });
@@ -253,13 +245,13 @@ describe('push delivery', () => {
     });
     expect(response.status).toBe(200);
     await webhook(server, alex.walletId, 'connections', ACTIVE);
-    await server.app.push.drain();
+    await settle(server);
     expect(server.pushes).toEqual([]);
 
     abort.abort();
     await expect.poll(async () => {
       await webhook(server, alex.walletId, 'connections', {...ACTIVE, connection_id: 'conn-2'});
-      await server.app.push.drain();
+      await settle(server);
       return server.pushes.length;
     }).toBeGreaterThan(0);
   });
@@ -273,7 +265,7 @@ describe('push delivery', () => {
     cleanup.push(samOpen.close);
 
     await webhook(server, alex.walletId, 'connections', ACTIVE);
-    await server.app.push.drain();
+    await settle(server);
     expect(server.pushes).toHaveLength(1);
   });
 
@@ -285,7 +277,7 @@ describe('push delivery', () => {
     await alex.client.call(ADD_PUSH, {subscription: subscription()});
 
     await webhook(server, alex.walletId, 'connections', ACTIVE);
-    await server.app.push.drain();
+    await settle(server);
     expect(server.pushes).toHaveLength(1);
     expect((await server.app.push.forWallet(alex.walletId)).map(s => s.endpoint)).not.toContain(gone);
   });
@@ -296,7 +288,7 @@ describe('push delivery', () => {
     await alex.client.call(ADD_PUSH, {subscription: subscription()});
 
     await webhook(server, alex.walletId, 'connections', ACTIVE);
-    await server.app.push.drain();
+    await settle(server);
     expect(await server.app.push.forWallet(alex.walletId)).toHaveLength(1);
   });
 });

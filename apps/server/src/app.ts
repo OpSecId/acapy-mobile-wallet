@@ -1,3 +1,5 @@
+import {Logger as YogaLogger} from '@graphql-hive/logger';
+import {PinoLogWriter} from '@graphql-hive/logger/writers/pino';
 import {useCSRFPrevention} from '@graphql-yoga/plugin-csrf-prevention';
 import {usePersistedOperations} from '@graphql-yoga/plugin-persisted-operations';
 import {createServerAdapter} from '@whatwg-node/server';
@@ -9,10 +11,13 @@ import {createEventBus} from './events/bus';
 import {createPresence} from './events/presence';
 import {createWebhookHandler} from './events/webhooks';
 import {readCookie, ResponseCookies} from './http/cookies';
+import {silentLogger, type Logger} from './log';
+import {Notifier} from './notifications/Notifier';
 import {PushService, type PushSettings} from './push/PushService';
-import {shouldNotify} from './push/rules';
 import {schema, type Context, type CookieSettings, type TenantApi} from './schema';
 import type {Store} from './store';
+import {WebhookDispatcher} from './webhooks/WebhookDispatcher';
+import {WebhookLog, type WebhookLogSettings} from './webhooks/WebhookLog';
 
 /** The header the web app sends on every GraphQL request (CSRF protection). */
 export const CSRF_HEADER = 'x-mobile-wallet-csrf';
@@ -40,11 +45,14 @@ export interface AppOptions {
   push: PushSettings;
   /** Send cookies with Secure and the __Host- prefix. Off only for local http. */
   secureCookies: boolean;
-  /** Yoga's request logging. Defaults to on; tests turn it off. */
-  logging?: boolean;
+  /** The server's logger. Defaults to one that writes nothing. */
+  logger?: Logger;
+  /** Retention and size limits of each wallet's webhook log. */
+  webhookLog?: Partial<WebhookLogSettings>;
 }
 
-const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_]+)\/?$/;
+// ACA-Py topics use letters, digits, underscores and hyphens (revocation-notification).
+const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_-]+)\/?$/;
 
 /**
  * The HTTP handler: GraphQL at /graphql, running only trusted documents, and
@@ -53,7 +61,7 @@ const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_]+)\/?$/;
  */
 export function createApp({
   persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, push: pushSettings, secureCookies,
-  logging = true
+  logger = silentLogger(), webhookLog: webhookLogSettings
 }: AppOptions) {
   const acapy = new AcapyAdmin({
     adminUrl: acapySettings.adminUrl, apiKey: acapySettings.adminApiKey, fetch: acapySettings.fetch
@@ -64,17 +72,20 @@ export function createApp({
   const auth = new AuthService(store, authSettings, tenants);
   const events = createEventBus();
   const presence = createPresence();
-  const push = new PushService(store, pushSettings);
-  // Open apps get every event live; otherwise the ones worth it go by Web Push.
+  const push = new PushService(store, pushSettings, logger.child({module: 'push'}));
+  const notifier = new Notifier(presence, push, logger.child({module: 'notifications'}));
+  const webhookLog = new WebhookLog(store, webhookLogSettings);
+  const webhookLogger = logger.child({module: 'webhooks'});
+  const dispatcher = new WebhookDispatcher({tenants, notifier, logger: webhookLogger, events, webhookLog});
   const handleWebhook = createWebhookHandler({
     secret: webhooks.secret,
-    deliver: (walletId, event) => {
-      events.publish('wallet-event', walletId, event);
-      if(shouldNotify(event) && !presence.isOpen(walletId)) {
-        push.notify(walletId, event);
-      }
-    }
+    log: webhookLogger,
+    deliver: (walletId, topic, payload) => dispatcher.dispatch(walletId, topic, payload)
   });
+  // Yoga logs through @graphql-hive/logger; this sends it to the server's logger.
+  const graphqlLogger = logger.child({module: 'graphql'});
+  const yogaLevel = graphqlLogger.level === 'silent' ? false :
+    graphqlLogger.level === 'fatal' ? 'error' : graphqlLogger.level as 'trace' | 'debug' | 'info' | 'warn' | 'error';
   const prefix = secureCookies ? '__Host-' : '';
   const cookieSettings: CookieSettings = {
     sessionName: `${prefix}cw_session`,
@@ -88,7 +99,7 @@ export function createApp({
     schema,
     graphiql: false,
     landingPage: false,
-    logging,
+    logging: new YogaLogger({level: yogaLevel, writers: [new PinoLogWriter(graphqlLogger)]}),
     context: async ({request, cookies}) => {
       const sessionToken = readCookie(request, cookieSettings.sessionName);
       const session = await auth.resolveSession(sessionToken);
@@ -106,6 +117,8 @@ export function createApp({
         events,
         presence,
         push,
+        webhookLog,
+        dispatcher,
         sessionToken,
         ceremonyToken: readCookie(request, cookieSettings.ceremonyName),
         cookies,
@@ -137,7 +150,7 @@ export function createApp({
     return new Response('Not found', {status: 404});
   });
 
-  return {handler, auth, tenants, events, push};
+  return {handler, auth, tenants, events, push, dispatcher, webhookLog};
 }
 
 export type App = ReturnType<typeof createApp>;

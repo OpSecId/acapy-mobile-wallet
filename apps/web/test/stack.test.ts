@@ -38,7 +38,6 @@ async function setup() {
     webhooks: {secret: 'test-webhook-secret', baseUrl: 'http://wallet.test'},
     push: {publicKey: 'test-public-key', privateKey: 'test-private-key', subject: 'mailto:test@example.org'},
     secureCookies: false,
-    logging: false
   });
   const sent: SentRequest[] = [];
   const jar = new Map<string, string>();
