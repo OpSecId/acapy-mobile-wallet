@@ -10,6 +10,8 @@ import type {EventBus, WalletEvent} from './events/bus';
 import type {Presence} from './events/presence';
 import type {ResponseCookies} from './http/cookies';
 import {PushSubscriptionError, type PushService} from './push/PushService';
+import type {TopicRegistration, WebhookDispatcher} from './webhooks/WebhookDispatcher';
+import type {WebhookLog, WebhookLogEntry, WebhookOutcome} from './webhooks/WebhookLog';
 
 export interface CookieSettings {
   sessionName: string;
@@ -34,6 +36,8 @@ export interface Context {
   /** Counts each wallet's open apps, so Web Push goes only to closed ones. */
   presence: Presence;
   push: PushService;
+  webhookLog: WebhookLog;
+  dispatcher: WebhookDispatcher;
   sessionToken?: string;
   ceremonyToken?: string;
   cookies: ResponseCookies;
@@ -105,6 +109,56 @@ const ConnectionRef = builder.objectRef<Connection>('Connection').implement({
   })
 });
 
+const OUTCOMES: Record<WebhookOutcome, string> = {
+  handled: 'HANDLED', ignored: 'IGNORED', not_implemented: 'NOT_IMPLEMENTED', unknown_topic: 'UNKNOWN_TOPIC',
+  error: 'ERROR'
+};
+
+const WebhookOutcomeRef = builder.enumType('WebhookOutcome', {
+  description: 'What the server did with a webhook.',
+  values: {
+    HANDLED: {description: 'A feature handled it.'},
+    IGNORED: {description: 'Its handler had nothing to do for this state.'},
+    NOT_IMPLEMENTED: {description: 'No feature handles this topic yet.'},
+    UNKNOWN_TOPIC: {description: 'The topic is not one this server knows.'},
+    ERROR: {description: 'Its handler failed.'}
+  } as const
+});
+
+const WebhookLogEntryRef = builder.objectRef<WebhookLogEntry>('WebhookLogEntry').implement({
+  description: 'A webhook call from the agent for the signed-in wallet, for the developer view.',
+  fields: t => ({
+    id: t.exposeID('id', {description: 'Sortable: newer entries have greater IDs.'}),
+    receivedAt: t.expose('receivedAt', {type: 'DateTime'}),
+    topic: t.exposeString('topic'),
+    state: t.exposeString('state', {nullable: true}),
+    recordId: t.exposeString('recordId', {nullable: true}),
+    handler: t.exposeString('handler', {nullable: true}),
+    outcome: t.field({
+      type: WebhookOutcomeRef,
+      resolve: entry => OUTCOMES[entry.outcome] as 'HANDLED' | 'IGNORED' | 'NOT_IMPLEMENTED' | 'UNKNOWN_TOPIC' | 'ERROR'
+    }),
+    summary: t.exposeString('summary', {nullable: true}),
+    error: t.exposeString('error', {nullable: true}),
+    durationMs: t.exposeFloat('durationMs'),
+    payload: t.field({
+      type: 'JSON', nullable: true,
+      description: 'The webhook body with secret-looking fields redacted; a string when it was cut short.',
+      resolve: entry => entry.payload
+    }),
+    payloadTruncated: t.exposeBoolean('payloadTruncated')
+  })
+});
+
+const WebhookTopicRef = builder.objectRef<TopicRegistration>('WebhookTopic').implement({
+  description: 'An agent webhook topic and the handler registered for it.',
+  fields: t => ({
+    topic: t.exposeString('topic'),
+    handler: t.exposeString('handler'),
+    implemented: t.exposeBoolean('implemented', {description: 'Whether a feature handles this topic yet.'})
+  })
+});
+
 const PushSubscriptionInputRef = builder.inputType('PushSubscriptionInput', {
   description: 'A browser\'s Web Push subscription, from PushSubscription.toJSON().',
   fields: t => ({
@@ -160,6 +214,30 @@ builder.queryType({
     pushPublicKey: t.string({
       description: 'The server\'s VAPID public key (base64url), the applicationServerKey for PushManager.subscribe.',
       resolve: (_root, _args, {push}) => push.publicKey
+    }),
+    webhookLog: t.field({
+      type: [WebhookLogEntryRef],
+      description: 'The signed-in wallet\'s recent webhook calls, newest first. Kept for 7 days, at most 500.',
+      args: {
+        limit: t.arg.int({defaultValue: 50, description: 'At most 200.'}),
+        before: t.arg.id({description: 'Only entries older than this entry ID, for the next page.'})
+      },
+      resolve: async (_root, {limit, before}, {session, webhookLog}) => {
+        if(!session) {
+          throw authError('Not signed in.');
+        }
+        return webhookLog.list(session.tenant.walletId, {limit: limit ?? 50, before: before ? String(before) : null});
+      }
+    }),
+    webhookTopics: t.field({
+      type: [WebhookTopicRef],
+      description: 'Every agent webhook topic this server registers, and whether a feature handles it.',
+      resolve: (_root, _args, {account, dispatcher}) => {
+        if(!account) {
+          throw authError('Not signed in.');
+        }
+        return dispatcher.registrations();
+      }
     }),
     connections: t.field({
       type: [ConnectionRef],
@@ -305,6 +383,17 @@ builder.mutationType({
           throw authError('Not signed in.');
         }
         return push.unsubscribe(account.id, endpoint);
+      }
+    }),
+    clearWebhookLog: t.field({
+      type: 'Boolean',
+      description: 'Deletes the signed-in wallet\'s webhook log.',
+      resolve: async (_root, _args, {session, webhookLog}) => {
+        if(!session) {
+          throw authError('Not signed in.');
+        }
+        await webhookLog.clear(session.tenant.walletId);
+        return true;
       }
     }),
     signOut: t.field({

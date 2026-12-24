@@ -1,8 +1,12 @@
 import {useSyncExternalStore} from 'react';
 
-export type Route = 'credentials' | 'connections';
+export type Route = 'credentials' | 'connections' | 'settings' | 'webhooks';
 
-const ROUTES: Record<string, Route> = {'#/connections': 'connections'};
+const ROUTES: Record<string, Route> = {
+  '#/connections': 'connections',
+  '#/settings': 'settings',
+  '#/settings/webhooks': 'webhooks'
+};
 
 const subscribe = (onChange: () => void) => {
   window.addEventListener('hashchange', onChange);

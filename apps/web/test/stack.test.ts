@@ -5,6 +5,7 @@
  * registration, sign-out and sign-in work through the whole stack.
  */
 import {gql} from '@apollo/client';
+import {createHmac} from 'node:crypto';
 import {createApp} from '@acapy-mobile-wallet/server';
 import {generateStoreKey, openStore} from '@acapy-mobile-wallet/server/store';
 import {SoftAuthenticator} from '@acapy-mobile-wallet/server/testing';
@@ -16,8 +17,8 @@ import {describe, expect, test} from 'vitest';
 import {createApolloClient} from '../src/apollo';
 import manifest from '../src/gql/persisted-documents.json';
 import {
-  BeginRegistrationMutation, BeginSignInMutation, FinishRegistrationMutation, FinishSignInMutation, MeQuery,
-  SignOutMutation
+  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, FinishRegistrationMutation,
+  FinishSignInMutation, MeQuery, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
 } from '../src/operations';
 
 const ORIGIN = 'http://localhost:5173';
@@ -30,7 +31,7 @@ interface SentRequest {
 
 async function setup() {
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
-  const {handler} = createApp({
+  const app = createApp({
     persistedDocuments: manifest,
     store,
     auth: {rpId: 'localhost', rpName: 'Test', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
@@ -38,7 +39,6 @@ async function setup() {
     webhooks: {secret: 'test-webhook-secret', baseUrl: 'http://wallet.test'},
     push: {publicKey: 'test-public-key', privateKey: 'test-private-key', subject: 'mailto:test@example.org'},
     secureCookies: false,
-    logging: false
   });
   const sent: SentRequest[] = [];
   const jar = new Map<string, string>();
@@ -59,8 +59,9 @@ async function setup() {
     }
     return response;
   };
+  const {handler} = app;
   const client = createApolloClient({uri: 'http://localhost/graphql', fetch: browserFetch});
-  return {client, sent, close: () => store.close()};
+  return {client, sent, app, handler, close: () => store.close()};
 }
 
 describe('passkeys through Apollo Client', () => {
@@ -102,6 +103,42 @@ describe('passkeys through Apollo Client', () => {
     const untrusted = gql`query Sneaky { me { id } }`;
     await expect(client.query({query: untrusted})).rejects.toThrow(/not a trusted document/);
     expect(sent).toHaveLength(0);
+    await close();
+  });
+});
+
+describe('developer tools through Apollo Client', () => {
+  test('the webhook log and topic list load, and clear, by trusted-document hash', async () => {
+    const {client, app, handler, close} = await setup();
+    const authenticator = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    const created = await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+    const {walletId} = (await app.tenants.forAccount(created.data!.finishRegistration.id))!;
+
+    // The agent reports a connection, as ACA-Py would.
+    const response = await handler(new Request('http://localhost/webhooks/topic/connections/', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json', 'x-wallet-id': walletId,
+        'x-api-key': createHmac('sha256', 'test-webhook-secret').update(walletId).digest('base64url')
+      },
+      body: JSON.stringify({connection_id: 'c-1', state: 'active', their_label: 'Acme', invitation_key: 'secret'})
+    }));
+    expect(response.status).toBe(204);
+    await app.dispatcher.drain();
+
+    const log = await client.query({query: WebhookLogQuery, variables: {limit: 10}, fetchPolicy: 'network-only'});
+    expect(log.data!.webhookLog).toMatchObject([{
+      topic: 'connections', state: 'active', recordId: 'c-1', outcome: 'HANDLED', summary: 'Connected to Acme',
+      payload: {connection_id: 'c-1', invitation_key: '[redacted]'}
+    }]);
+    const topics = await client.query({query: WebhookTopicsQuery});
+    expect(topics.data!.webhookTopics.filter(topic => topic.implemented).map(topic => topic.topic)).toEqual(['connections']);
+
+    await client.mutate({mutation: ClearWebhookLogMutation});
+    const cleared = await client.query({query: WebhookLogQuery, variables: {limit: 10}, fetchPolicy: 'network-only'});
+    expect(cleared.data!.webhookLog).toEqual([]);
     await close();
   });
 });

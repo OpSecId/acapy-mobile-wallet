@@ -68,7 +68,6 @@ beforeAll(async () => {
       }
     },
     secureCookies: false,
-    logging: false
   });
   handler = app.handler;
   admin = new AcapyAdmin({

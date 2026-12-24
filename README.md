@@ -7,8 +7,9 @@ ACA-Py's admin API and receives its webhooks, and the browser talks only to the
 server.
 
 > Status: early. Passkey accounts, ACA-Py subwallets, live agent events,
-> connections (by invitation link or QR code) and notifications while the app
-> is closed (Web Push) work; credentials are being planned.
+> connections (by invitation link or QR code), notifications while the app is
+> closed (Web Push), an offline shell and a webhook log for developers work;
+> credentials are being planned.
 
 ## Planned architecture
 
@@ -67,12 +68,43 @@ JSON or scanned as a QR code. The server parses the invitation itself and does
 not follow short links. QR codes are read with the browser's BarcodeDetector,
 or a zxing polyfill whose wasm is served from the app, not from a CDN.
 
+## Webhook handlers
+
+Every webhook topic ACA-Py sends (26 in acapy-agent 1.6.3, listed in
+`apps/server/src/webhooks/topics.ts`) has a handler, registered by
+`WebhookDispatcher`. A feature adds a subclass of `WebhookHandler` for its
+topics and lists it in `FEATURE_HANDLERS`; every other topic gets
+`NotImplementedHandler`, which only records the call. Handlers can act in the
+wallet's ACA-Py tenant (`this.acapy(walletId)`), notify its user
+(`this.notify(event)`) and log. Today `ConnectionsHandler` is the only
+feature handler.
+
+ACA-Py gets its response as soon as the webhook's key is checked; handling
+runs after. A handler that throws is logged and recorded, and never fails
+the webhook. Each call is then published live to the wallet's open apps.
+
+## Logging and the webhook log
+
+The server logs structured JSON with pino (readable lines under `pnpm dev`).
+Set the level with `MOBILE_WALLET_LOG_LEVEL` (default `info`) and readable
+output with `MOBILE_WALLET_LOG_FORMAT=pretty`. Keys, tokens, secrets, cookies
+and push endpoints are redacted from log lines, and webhook payloads are never
+logged.
+
+Each wallet also keeps its own webhook log in the Askar store: time, topic,
+state, record ID, handler, outcome, duration and the payload, with
+secret-looking fields (keys, secrets, tokens, JWTs, seeds, signatures)
+redacted and payloads cut at 16 KB. Entries are kept for 7 days, at most 500
+per wallet. Users see it under Settings, Advanced, Developer tools, Webhook
+log.
+
 ## Notifications (Web Push)
 
 When none of a wallet's apps is open, events worth the user's attention go to
-the browsers that turned on notifications in the app. Today that is a new
-connection becoming active; the rules are in `apps/server/src/push/rules.ts`.
-An app counts as open while its `walletEvents` subscription is connected.
+the browsers that turned on notifications in the app. Each topic's webhook
+handler decides what is worth a notification; today that is a new connection
+becoming active. An app counts as open while its `walletEvents` subscription
+is connected.
 
 The push carries only the event's topic, state and record ID, so the browser
 vendor's push service sees no labels or credential data, and the service

@@ -1,0 +1,34 @@
+import {Switch} from '@acapy-mobile-wallet/ui';
+import {ChevronRight} from 'lucide-react';
+import {NotificationsSetting} from './NotificationsSetting';
+import {useDeveloperTools} from './useDeveloperTools';
+
+/** The wallet's settings: notifications, and developer tools under Advanced. */
+export function Settings() {
+  const [developerTools, setDeveloperTools] = useDeveloperTools();
+  return (
+    <section aria-labelledby="settings-heading" className="flex flex-col gap-6">
+      <h2 id="settings-heading" className="text-lg font-semibold text-fg">Settings</h2>
+      <NotificationsSetting />
+
+      <section aria-labelledby="advanced-heading" className="rounded-lg border border-border bg-surface p-4">
+        <h3 id="advanced-heading" className="mb-3 text-base font-semibold text-fg">Advanced</h3>
+        <Switch isSelected={developerTools} onChange={setDeveloperTools}>Developer tools</Switch>
+        <p className="mt-2 text-sm text-fg-muted">
+          Shows what the wallet&apos;s agent reports, for troubleshooting. Applies to this device only.
+        </p>
+        {developerTools && (
+          <a
+            href="#/settings/webhooks"
+            className={
+              'mt-4 flex min-h-11 items-center justify-between rounded-md px-3 text-base text-fg ' +
+              'hover:bg-surface-hover focus-visible:focus-ring'
+            }>
+            Webhook log
+            <ChevronRight size={20} aria-hidden="true" className="text-fg-muted" />
+          </a>
+        )}
+      </section>
+    </section>
+  );
+}

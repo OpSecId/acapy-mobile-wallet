@@ -104,3 +104,38 @@ export const RemovePushSubscriptionMutation = graphql(`
     removePushSubscription(endpoint: $endpoint)
   }
 `);
+
+export const WebhookLogQuery = graphql(`
+  query WebhookLog($limit: Int, $before: ID) {
+    webhookLog(limit: $limit, before: $before) {
+      id
+      receivedAt
+      topic
+      state
+      recordId
+      handler
+      outcome
+      summary
+      error
+      durationMs
+      payload
+      payloadTruncated
+    }
+  }
+`);
+
+export const WebhookTopicsQuery = graphql(`
+  query WebhookTopics {
+    webhookTopics {
+      topic
+      handler
+      implemented
+    }
+  }
+`);
+
+export const ClearWebhookLogMutation = graphql(`
+  mutation ClearWebhookLog {
+    clearWebhookLog
+  }
+`);

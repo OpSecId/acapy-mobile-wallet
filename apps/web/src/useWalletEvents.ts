@@ -27,8 +27,11 @@ export function useWalletEvents() {
         return;
       }
       setEvents(current => [event, ...current].slice(0, MAX_EVENTS));
-      const stale = REFETCH[event.topic];
-      if(stale) {
+      // The webhook log (developer tools) changes with every event. Only open
+      // queries are named: Apollo warns about the others.
+      const open = new Set([...client.getObservableQueries('active')].map(query => query.queryName));
+      const stale = [...REFETCH[event.topic] ?? [], 'WebhookLog'].filter(name => open.has(name));
+      if(stale.length > 0) {
         void client.refetchQueries({include: stale});
       }
     }

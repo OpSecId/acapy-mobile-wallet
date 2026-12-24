@@ -1,7 +1,8 @@
 import {createHash} from 'node:crypto';
 import {sendNotification, WebPushError} from 'web-push';
 import {CATEGORY, type PushSubscriptionRecord} from '../auth/records';
-import type {WalletEvent} from '../events/bus';
+import {errorMessage, silentLogger, type Logger} from '../log';
+import type {Notification} from '../notifications/Notifier';
 import {inTransaction, withSession, type Store} from '../store';
 
 export interface PushSettings {
@@ -58,7 +59,11 @@ export class PushService {
   private readonly allowedHosts: readonly string[];
   private readonly pending = new Set<Promise<void>>();
 
-  constructor(private readonly store: Store, private readonly settings: PushSettings) {
+  constructor(
+    private readonly store: Store,
+    private readonly settings: PushSettings,
+    private readonly log: Logger = silentLogger()
+  ) {
     this.send = settings.send ?? sendNotification;
     this.allowedHosts = settings.allowedHosts ?? DEFAULT_PUSH_HOSTS;
   }
@@ -136,9 +141,9 @@ export class PushService {
    * The payload names the event only: the push service sees no labels or
    * credential data. Subscriptions the push service reports gone are removed.
    */
-  notify(walletId: string, event: WalletEvent): void {
-    const task = this.deliver(walletId, event).catch(error => {
-      console.warn(`Web Push delivery failed: ${error instanceof Error ? error.message : String(error)}`);
+  notify(walletId: string, notification: Notification): void {
+    const task = this.deliver(walletId, notification).catch(error => {
+      this.log.warn({walletId, err: errorMessage(error)}, 'Web Push delivery failed');
     });
     this.pending.add(task);
     void task.finally(() => this.pending.delete(task));
@@ -151,8 +156,9 @@ export class PushService {
     }
   }
 
-  private async deliver(walletId: string, event: WalletEvent): Promise<void> {
-    const payload = JSON.stringify({topic: event.topic, state: event.state, recordId: event.recordId});
+  private async deliver(walletId: string, notification: Notification): Promise<void> {
+    const {topic, state, recordId} = notification;
+    const payload = JSON.stringify({topic, state, recordId});
     const {subject, publicKey, privateKey} = this.settings;
     const subscriptions = await this.forWallet(walletId);
     await Promise.all(subscriptions.map(async subscription => {
@@ -165,10 +171,11 @@ export class PushService {
           (error as {statusCode?: unknown} | null)?.statusCode;
         if(status === 404 || status === 410) {
           await this.unsubscribe(subscription.accountId, subscription.endpoint);
+          this.log.info({walletId, status}, 'push subscription gone; removed');
           return;
         }
         // Never log the endpoint: it is a capability URL.
-        console.warn(`Web Push delivery failed${typeof status === 'number' ? ` with status ${status}` : ''}.`);
+        this.log.warn({walletId, status: typeof status === 'number' ? status : null}, 'Web Push delivery failed');
       }
     }));
   }

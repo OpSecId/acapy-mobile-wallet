@@ -44,6 +44,10 @@ export function loadConfig() {
       ...deriveVapidKeys(webhookSecret),
       subject: vapidSubject(process.env.MOBILE_WALLET_VAPID_SUBJECT, origin)
     },
+    log: {
+      level: process.env.MOBILE_WALLET_LOG_LEVEL ?? 'info',
+      pretty: process.env.MOBILE_WALLET_LOG_FORMAT === 'pretty'
+    },
     secureCookies: origin.startsWith('https://')
   };
 }
