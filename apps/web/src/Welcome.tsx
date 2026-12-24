@@ -3,6 +3,7 @@ import {browserSupportsWebAuthn} from '@simplewebauthn/browser';
 import {TriangleAlert} from 'lucide-react';
 import {useState} from 'react';
 import {hasDeviceHint, leadingAction, type LeadingAction} from './deviceHint';
+import {InstallButton} from './InstallApp';
 import type {useAuth} from './useAuth';
 
 const linkClass = 'rounded-sm font-medium text-accent-text underline-offset-2 hover:underline ' +
@@ -74,6 +75,8 @@ export function Welcome({auth}: {auth: ReturnType<typeof useAuth>}) {
       {auth.error && auth.failure?.reason !== 'notRegistered' && (
         <p role="alert" className="animate-fade-in text-center text-sm text-danger-text">{auth.error}</p>
       )}
+
+      <InstallButton />
     </main>
   );
 }

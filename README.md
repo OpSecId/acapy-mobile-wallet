@@ -143,6 +143,12 @@ to the cached shell; built files come from the cache. Wallet data
 the connection returns. A new version takes over at the next launch. In
 development the service worker caches nothing.
 
+Where the browser offers to install the app (Chrome, Edge, Samsung Internet),
+the sign-in screen and Settings show "Install the app", which opens the
+browser's own prompt (`apps/web/src/install.ts`). On iPhone and iPad, which
+have no install prompt, the button shows the Share → Add to Home Screen
+steps. Web Push on iOS works only in the Home Screen app.
+
 The icons in `apps/web/public` are generated from the **placeholder**
 `icon.svg`; after replacing it, run `pnpm --filter @acapy-mobile-wallet/web icons`.
 
