@@ -73,6 +73,18 @@ export const ConnectionsQuery = graphql(`
       state
       createdAt
       invitationId
+      nickname
+      notes
+    }
+  }
+`);
+
+export const UpdateContactMutation = graphql(`
+  mutation UpdateContact($connectionId: ID!, $nickname: String, $notes: String) {
+    updateContact(connectionId: $connectionId, nickname: $nickname, notes: $notes) {
+      id
+      nickname
+      notes
     }
   }
 `);

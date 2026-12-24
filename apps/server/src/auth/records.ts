@@ -10,7 +10,8 @@ export const CATEGORY = {
   invite: 'invite',
   message: 'message',
   conversation: 'conversation',
-  shortLink: 'short_link'
+  shortLink: 'short_link',
+  contact: 'contact'
 } as const;
 
 /** A wallet user. Entry name: the account ID. */

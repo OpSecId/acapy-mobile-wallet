@@ -13,7 +13,8 @@ const message = (id: string, createdAt: string, extra: Partial<ChatMessage> = {}
 });
 
 const connection = (id: string, label: string | null, createdAt: string | null, state: Contact['state'] = 'ACTIVE',
-  invitationId: string | null = null) => ({__typename: 'Connection' as const, id, label, state, createdAt, invitationId});
+  invitationId: string | null = null, nickname: string | null = null) =>
+  ({__typename: 'Connection' as const, id, label, state, createdAt, invitationId, nickname, notes: null});
 
 const conversation = (connectionId: string, lastMessageAt: string, extra = {}) => ({
   __typename: 'Conversation' as const, connectionId, preview: 'Hello', lastMessageId: 'r:1',
@@ -75,6 +76,17 @@ describe('contacts', () => {
     expect(contactName({label: null})).toBe('Unnamed connection');
     expect(contactName({label: '  '})).toBe('Unnamed connection');
     expect(contactName({label: 'Example University'})).toBe('Example University');
+  });
+
+  test('the user\'s nickname for a contact comes before the name they gave, which stays known', () => {
+    const [nicknamed, plain, unnamed] = toContacts([
+      connection('a', ' Example University ', at(3), 'ACTIVE', null, 'Uni'),
+      connection('b', 'City Library', at(2)),
+      connection('c', null, at(1))
+    ], []);
+    expect(nicknamed).toMatchObject({name: 'Uni', theirName: 'Example University', nickname: 'Uni'});
+    expect(plain).toMatchObject({name: 'City Library', theirName: 'City Library', nickname: null});
+    expect(unnamed).toMatchObject({name: 'Unnamed connection', theirName: null});
   });
 
   test('a row shows the last message, marking the user\'s own, or when they were added', () => {

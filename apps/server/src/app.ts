@@ -11,6 +11,7 @@ import {InviteService} from './auth/InviteService';
 import {createEventBus} from './events/bus';
 import {createPresence} from './events/presence';
 import {createWebhookHandler} from './events/webhooks';
+import {ContactStore} from './contacts/ContactStore';
 import {readCookie, ResponseCookies} from './http/cookies';
 import {createPublicFetcher, type PublicFetcher} from './invitations/publicFetch';
 import {SHORT_LINK_PATH, ShortLinks} from './invitations/ShortLinks';
@@ -123,11 +124,12 @@ export function createApp({
   });
   const fetcher = links.fetcher ?? createPublicFetcher({allowLocalhost: links.allowLocalhost});
   const messages = new MessageStore(store);
+  const contacts = new ContactStore(store);
   const sender = new MessageSender({
     messages, tenants, events, logger: logger.child({module: 'messages'})
   }, messageSenderSettings);
   const dispatcher = new WebhookDispatcher({
-    tenants, notifier, logger: webhookLogger, events, webhookLog, messages, sender
+    tenants, notifier, logger: webhookLogger, events, webhookLog, messages, sender, contacts
   });
   const handleWebhook = createWebhookHandler({
     secret: webhooks.secret,
@@ -180,7 +182,8 @@ export function createApp({
         messages,
         sender,
         shortLinks,
-        fetcher
+        fetcher,
+        contacts
       };
     },
     plugins: [
@@ -240,7 +243,7 @@ export function createApp({
     return new Response(null, {status: 302, headers: {...noStore, location: record.invitationUrl}});
   }
 
-  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter, messages, sender, shortLinks};
+  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter, messages, sender, shortLinks, contacts};
 }
 
 export type App = ReturnType<typeof createApp>;

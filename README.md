@@ -145,6 +145,13 @@ account's display name, and renaming the account renames the label (best
 effort; a failure is retried at the next rename). Wallets created before this
 take the account name at their next rename.
 
+A contact's details (Edit, in the contact's details) hold a nickname, shown in
+place of the name they gave wherever the contact appears, and private notes.
+They are stored in the Askar store, encrypted at rest, one record per wallet
+and connection, and never reach the other party or ACA-Py. A nickname is one
+line of at most 80 characters, and notes at most 1000. Deleting the
+connection, in the app or in the agent, deletes them.
+
 ## Webhook handlers
 
 Every webhook topic ACA-Py sends (26 in acapy-agent 1.6.3, listed in

@@ -2,6 +2,7 @@ import type {Meta, StoryObj} from '@storybook/react-vite';
 import {Checkbox} from './Checkbox';
 import {Select, SelectItem} from './Select';
 import {Switch} from './Switch';
+import {TextArea} from './TextArea';
 import {TextField} from './TextField';
 
 const meta = {
@@ -19,6 +20,16 @@ export const TextFields: Story = {
       <TextField label="Email" type="email" description="Used only for account recovery." />
       <TextField label="Invitation URL" isInvalid errorMessage="This is not a valid invitation URL." defaultValue="htp:/bad" />
       <TextField label="Wallet ID" isDisabled defaultValue="a1b2c3" />
+    </>
+  )
+};
+
+export const TextAreas: Story = {
+  render: () => (
+    <>
+      <TextArea label="Notes" description="Only you see these." placeholder="Where you met, what they issue…" />
+      <TextArea label="Notes" isInvalid errorMessage="Notes can be at most 1000 characters." defaultValue="Too long" />
+      <TextArea label="Notes" isDisabled defaultValue="Read only" rows={2} />
     </>
   )
 };

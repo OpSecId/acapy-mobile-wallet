@@ -19,7 +19,8 @@ import manifest from '../src/gql/persisted-documents.json';
 import {
   BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConnectionsQuery, ConversationsQuery,
   CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation, MarkConversationReadMutation, MeQuery,
-  MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
+  MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation, UpdateContactMutation, WebhookLogQuery,
+  WebhookTopicsQuery
 } from '../src/operations';
 import {toContacts} from '../src/contacts';
 
@@ -230,6 +231,28 @@ describe('contacts through Apollo Client', () => {
     expect(code.url).toMatch(new RegExp(`^${ORIGIN}/oob/[A-Za-z0-9_-]+$`));
     const response = await handler(new Request(code.url, {headers: {accept: 'application/json'}}));
     expect(await response.json()).toMatchObject({'@id': code.invitationId, label: 'Alex'});
+    await close();
+  });
+
+  test('a nickname and notes, once saved, show wherever the contact does, without a refetch', async () => {
+    const {client, app, acapy, close} = await setup();
+    const authenticator = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    const created = await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+    const {walletId} = (await app.tenants.forAccount(created.data!.finishRegistration.id))!;
+    acapy.wallets.get(walletId)!.connections.set('c-1', {connection_id: 'c-1', state: 'active', their_label: 'City Library'});
+
+    const connections = await client.query({query: ConnectionsQuery});
+    expect(toContacts(connections.data!.connections, [])[0]).toMatchObject({name: 'City Library', nickname: null});
+
+    const updated = await client.mutate({mutation: UpdateContactMutation,
+      variables: {connectionId: 'c-1', nickname: 'Library', notes: 'Card number on the back.'}});
+    expect(updated.data!.updateContact).toMatchObject({nickname: 'Library', notes: 'Card number on the back.'});
+    const cached = await client.query({query: ConnectionsQuery, fetchPolicy: 'cache-only'});
+    expect(toContacts(cached.data!.connections, [])[0]).toMatchObject({
+      name: 'Library', theirName: 'City Library', notes: 'Card number on the back.'
+    });
     await close();
   });
 });
