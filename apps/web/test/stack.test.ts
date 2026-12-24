@@ -17,7 +17,8 @@ import {describe, expect, test} from 'vitest';
 import {createApolloClient} from '../src/apollo';
 import manifest from '../src/gql/persisted-documents.json';
 import {
-  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, FinishRegistrationMutation,
+  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, CreateInvitationMutation,
+  FinishRegistrationMutation,
   FinishSignInMutation, MeQuery, RenameAccountMutation, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
 } from '../src/operations';
 
@@ -159,6 +160,23 @@ describe('account names through Apollo Client', () => {
       userId: authenticator.credentials[0]!.userHandle, name: 'Alex', displayName: 'Alex'});
     // The account is normalized by id, so Me shows the new name without a refetch.
     expect((await client.query({query: MeQuery, fetchPolicy: 'cache-only'})).data?.me?.displayName).toBe('Alex');
+    await close();
+  });
+});
+
+describe('contacts through Apollo Client', () => {
+  test('my code is a short link on this origin that answers with the invitation', async () => {
+    const {client, handler, close} = await setup();
+    const authenticator = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+
+    const created = await client.mutate({mutation: CreateInvitationMutation});
+    const code = created.data!.createInvitation;
+    expect(code.url).toMatch(new RegExp(`^${ORIGIN}/oob/[A-Za-z0-9_-]+$`));
+    const response = await handler(new Request(code.url, {headers: {accept: 'application/json'}}));
+    expect(await response.json()).toMatchObject({'@id': code.invitationId, label: 'Alex'});
     await close();
   });
 });

@@ -17,6 +17,11 @@ describe('service worker routes', () => {
     expect(strategyFor(get('/graphql', 'navigate'), ORIGIN, PRECACHED)).toBe('network');
   });
 
+  test('invitation short links reach the server, even as a page load', () => {
+    expect(strategyFor(get('/oob/AbCdEfGhIjK', 'navigate'), ORIGIN, PRECACHED)).toBe('network');
+    expect(strategyFor(get('/oob/AbCdEfGhIjK'), ORIGIN, PRECACHED)).toBe('network');
+  });
+
   test('page loads try the network, then the cached shell', () => {
     expect(strategyFor(get('/', 'navigate'), ORIGIN, PRECACHED)).toBe('page');
     expect(strategyFor(get('/#/connections', 'navigate'), ORIGIN, PRECACHED)).toBe('page');

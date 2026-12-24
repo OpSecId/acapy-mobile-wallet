@@ -41,6 +41,8 @@ const SEND = 'mutation SendMessage($connectionId: ID!, $content: String!) { ' +
   'sendMessage(connectionId: $connectionId, content: $content) { id status } }';
 const MESSAGES = 'query Messages($connectionId: ID!) { messages(connectionId: $connectionId) { ' +
   'id direction content status } }';
+const CREATE = 'mutation CreateInvitation { createInvitation { url invitationId } }';
+const CONTACTS = 'query Contacts { connections { id label state invitationId } }';
 const PUSH_ENDPOINT = 'https://push.test/integration';
 const pushes: Array<{endpoint: string; payload: unknown}> = [];
 const WALLET_EVENTS = DOCS.find(doc => doc.startsWith('subscription'))!;
@@ -55,7 +57,7 @@ beforeAll(async () => {
 
   store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   app = createApp({
-    persistedDocuments: Object.fromEntries([...DOCS, ACCEPT, CONNECTIONS, ADD_PUSH, SEND, MESSAGES]
+    persistedDocuments: Object.fromEntries([...DOCS, ACCEPT, CONNECTIONS, ADD_PUSH, SEND, MESSAGES, CREATE, CONTACTS]
       .map(doc => [sha256Hex(doc), doc])),
     store,
     auth: {rpId: RP_ID, rpName: 'Integration', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
@@ -73,6 +75,9 @@ beforeAll(async () => {
       }
     },
     secureCookies: false,
+    // Short links are served by this server, and opened through the real fetcher.
+    shortLinks: {baseUrl: `http://127.0.0.1:${port}`},
+    links: {allowLocalhost: true}
   });
   handler = app.handler;
   admin = new AcapyAdmin({
@@ -248,6 +253,37 @@ test('two wallets on this server exchange basic messages through the agent', asy
       {direction: 'RECEIVED', content: 'Hi Sam', status: 'RECEIVED'},
       {direction: 'SENT', content: 'Hello from Sam', status: 'SENT'}
     ]);
+  } finally {
+    alexEvents.close();
+    samEvents.close();
+  }
+});
+
+test('a wallet scans another wallet\'s code: its short link connects them under their account names', async () => {
+  const alex = await walletUser('Alex Contacts');
+  const sam = await walletUser('Sam Contacts');
+  const alexEvents = await alex.client.subscribe(WALLET_EVENTS);
+  const samEvents = await sam.client.subscribe(WALLET_EVENTS);
+  try {
+    const created = await alex.client.call(CREATE);
+    expect(created.errors).toBeUndefined();
+    const code = created.data!.createInvitation as {url: string; invitationId: string};
+    expect(code.url).toMatch(/\/oob\/[A-Za-z0-9_-]+$/);
+
+    const accepted = await sam.client.call(ACCEPT, {invitation: code.url});
+    expect(accepted.errors).toBeUndefined();
+    const samConnection = (accepted.data!.acceptInvitation as {id: string}).id;
+    const ready = (event: {topic: string; state: string | null}) =>
+      event.topic === 'connections' && (event.state === 'active' || event.state === 'completed');
+    await waitFor(samEvents, event => ready(event) && event.recordId === samConnection);
+    const alexConnection = (await waitFor(alexEvents, ready)).recordId!;
+
+    const alexContacts = (await alex.client.call(CONTACTS)).data!.connections as Array<Record<string, unknown>>;
+    expect(alexContacts).toEqual([expect.objectContaining({
+      id: alexConnection, label: 'Sam Contacts', invitationId: code.invitationId
+    })]);
+    const samContacts = (await sam.client.call(CONTACTS)).data!.connections as Array<Record<string, unknown>>;
+    expect(samContacts).toEqual([expect.objectContaining({id: samConnection, label: 'Alex Contacts'})]);
   } finally {
     alexEvents.close();
     samEvents.close();

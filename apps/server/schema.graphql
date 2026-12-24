@@ -17,6 +17,11 @@ type Connection {
   createdAt: DateTime
   id: ID!
 
+  """
+  The out-of-band invitation it came from, such as one from createInvitation.
+  """
+  invitationId: ID
+
   """The name the other party gave."""
   label: String
   state: ConnectionState!
@@ -32,6 +37,25 @@ enum ConnectionState {
 
   """The connection is being set up."""
   PENDING
+}
+
+"""
+A single-use invitation to connect with this wallet, for someone else to scan.
+"""
+type ContactInvitation {
+  """When the short link stops working."""
+  expiresAt: DateTime!
+
+  """
+  The invitation message ID: the invitationId of the connection it leads to.
+  """
+  invitationId: ID!
+
+  """The full out-of-band invitation URL."""
+  invitationUrl: String!
+
+  """The short link to the invitation: what the QR code shows."""
+  url: String!
 }
 
 """The basic messages with one connection."""
@@ -120,6 +144,11 @@ type Mutation {
 
   """Deletes the signed-in wallet's webhook log."""
   clearWebhookLog: Boolean!
+
+  """
+  Creates a single-use invitation for someone to connect with this wallet, and its short link.
+  """
+  createInvitation: ContactInvitation!
 
   """Verifies the new passkey, creates the account and signs in."""
   finishRegistration(response: JSON!): Account!

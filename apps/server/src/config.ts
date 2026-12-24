@@ -28,6 +28,14 @@ function trustedProxies(): number {
   return value;
 }
 
+function shortLinkTtlMs(): number {
+  const hours = Number(process.env.MOBILE_WALLET_SHORT_LINK_TTL_HOURS ?? 24);
+  if(!Number.isFinite(hours) || hours <= 0) {
+    throw new Error('MOBILE_WALLET_SHORT_LINK_TTL_HOURS must be a positive number of hours.');
+  }
+  return hours * 60 * 60 * 1000;
+}
+
 /** Server settings, from MOBILE_WALLET_* environment variables. */
 export function loadConfig() {
   const origin = process.env.MOBILE_WALLET_ORIGIN ?? 'http://localhost:5173';
@@ -65,6 +73,9 @@ export function loadConfig() {
       mode: registrationMode(),
       trustedProxies: trustedProxies()
     },
+    shortLinks: {baseUrl: origin, ttlMs: shortLinkTtlMs()},
+    // In development, scanned links may point at a wallet on this machine.
+    links: {allowLocalhost: ['localhost', '127.0.0.1'].includes(new URL(origin).hostname)},
     log: {
       level: process.env.MOBILE_WALLET_LOG_LEVEL ?? 'info',
       pretty: process.env.MOBILE_WALLET_LOG_FORMAT === 'pretty'

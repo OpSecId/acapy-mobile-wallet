@@ -9,7 +9,8 @@ export const CATEGORY = {
   webhookLog: 'webhook_log',
   invite: 'invite',
   message: 'message',
-  conversation: 'conversation'
+  conversation: 'conversation',
+  shortLink: 'short_link'
 } as const;
 
 /** A wallet user. Entry name: the account ID. */

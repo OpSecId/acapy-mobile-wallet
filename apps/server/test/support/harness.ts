@@ -1,6 +1,7 @@
 /** A server in process with an in-memory store, and a client with a cookie jar. */
 import {createHash} from 'node:crypto';
 import {CSRF_HEADER, createApp, type AppOptions} from '../../src/app';
+import {PublicFetchError, type PublicFetcher} from '../../src/invitations/publicFetch';
 import {DEFAULT_RATE_LIMITS, type RateLimitSettings} from '../../src/limits/RateLimiter';
 import type {Logger} from '../../src/log';
 import type {PushSender} from '../../src/push/PushService';
@@ -36,7 +37,7 @@ export const sha256Hex = (text: string) => 'sha256:' + createHash('sha256').upda
  */
 export async function startServer(documents: string[], {
   secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201, logger, webhookLog, registration = {},
-  messageSender
+  messageSender, fetcher, shortLinks
 }: {
   secureCookies?: boolean;
   sessionTtlMs?: number;
@@ -46,6 +47,9 @@ export async function startServer(documents: string[], {
   /** Rate limits not given are effectively off. */
   registration?: AppOptions['registration'];
   messageSender?: AppOptions['messageSender'];
+  /** Opens scanned links. Default: this app's own short links, and nothing else. */
+  fetcher?: PublicFetcher;
+  shortLinks?: AppOptions['shortLinks'];
 } = {}) {
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   const manifest = Object.fromEntries(documents.map(doc => [sha256Hex(doc), doc]));
@@ -70,12 +74,28 @@ export async function startServer(documents: string[], {
     logger,
     webhookLog,
     registration: {...registration, rateLimits: {...UNLIMITED, ...registration.rateLimits}},
-    messageSender
+    messageSender,
+    shortLinks,
+    links: {fetcher: fetcher ?? ((url, accept) => ownLinks(app.handler, url, accept))}
   });
   return {app, store, acapy, pushes};
 }
 
 type Handler = (request: Request, context: {remoteAddress?: string}) => Promise<Response> | Response;
+
+/** Opens a link to this app, as the public fetcher would over the network. */
+async function ownLinks(handler: Handler, url: URL, accept: string) {
+  if(url.origin !== ORIGIN) {
+    throw new PublicFetchError('This link could not be opened.');
+  }
+  const response = await handler(new Request(url, {headers: {accept}}), {remoteAddress: '192.0.2.9'});
+  return {
+    status: response.status,
+    location: response.headers.get('location'),
+    contentType: response.headers.get('content-type'),
+    body: await response.text()
+  };
+}
 
 /**
  * A browser-like client: keeps cookies, sends the CSRF header, calls by hash.

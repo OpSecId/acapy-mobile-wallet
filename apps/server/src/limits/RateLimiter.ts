@@ -16,6 +16,10 @@ export interface RateLimitSettings {
   beginSignIn: RateRule;
   /** New wallets on the whole server. */
   newWallet: RateRule;
+  /** Reading short invitation links, per client address. */
+  shortLink: RateRule;
+  /** Creating invitations, per wallet. */
+  createInvitation: RateRule;
 }
 
 const MINUTE = 60 * 1000;
@@ -25,7 +29,9 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
   beginRegistration: {limit: 10, windowMs: HOUR},
   finishRegistration: {limit: 3, windowMs: HOUR},
   beginSignIn: {limit: 30, windowMs: 10 * MINUTE},
-  newWallet: {limit: 100, windowMs: HOUR}
+  newWallet: {limit: 100, windowMs: HOUR},
+  shortLink: {limit: 60, windowMs: MINUTE},
+  createInvitation: {limit: 30, windowMs: 10 * MINUTE}
 };
 
 export type RateLimitName = keyof RateLimitSettings;

@@ -2,11 +2,12 @@ import {useMutation, useQuery} from '@apollo/client/react';
 import {
   Button, ConnectionRow, Dialog, EmptyState, Sheet, Skeleton, TextField, toasts, type ConnectionState
 } from '@acapy-mobile-wallet/ui';
-import {Link2, Plus, ScanLine} from 'lucide-react';
+import {Link2, Plus, QrCode, ScanLine} from 'lucide-react';
 import {useState, type FormEvent} from 'react';
 import type {ConnectionsQuery as ConnectionsResult} from './gql/graphql';
 import {AcceptInvitationMutation, ConnectionsQuery, RemoveConnectionMutation} from './operations';
 import {QrScanner} from './QrScanner';
+import {ShowCodeSheet} from './ShowCodeSheet';
 
 type Connection = ConnectionsResult['connections'][number];
 
@@ -16,17 +17,23 @@ const date = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium'});
 
 const nameOf = (connection: {label?: string | null}) => connection.label ?? 'Unnamed connection';
 
-/** The wallet's connections, with adding by link or QR code and removing. */
+/** The wallet's connections: adding by showing this wallet's code or scanning someone's, and removing. */
 export function Connections() {
   const {data, loading, error, refetch} = useQuery(ConnectionsQuery);
   const [adding, setAdding] = useState(false);
+  const [showingCode, setShowingCode] = useState(false);
   const [selected, setSelected] = useState<Connection | null>(null);
 
   return (
     <section aria-labelledby="connections-heading">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 id="connections-heading" className="text-lg font-semibold text-fg">Connections</h2>
-        <Button size="sm" onPress={() => setAdding(true)}><Plus size={18} aria-hidden="true" />Add</Button>
+        <div className="flex gap-2">
+          <Button size="sm" variant="secondary" onPress={() => setShowingCode(true)}>
+            <QrCode size={18} aria-hidden="true" />My code
+          </Button>
+          <Button size="sm" onPress={() => setAdding(true)}><Plus size={18} aria-hidden="true" />Add</Button>
+        </div>
       </div>
 
       {loading && !data ? (
@@ -55,12 +62,18 @@ export function Connections() {
         <EmptyState
           icon={<Link2 size={28} />}
           title="No connections yet"
-          description="Scan an issuer's QR code or paste their invitation link to connect."
-          action={<Button onPress={() => setAdding(true)}>Add connection</Button>}
+          description="Show your code to someone, or scan theirs, to connect."
+          action={
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button variant="secondary" onPress={() => setShowingCode(true)}>Show my code</Button>
+              <Button onPress={() => setAdding(true)}>Scan a code</Button>
+            </div>
+          }
         />
       )}
 
       <AddConnectionSheet isOpen={adding} onOpenChange={setAdding} />
+      {showingCode && <ShowCodeSheet onClose={() => setShowingCode(false)} />}
       {selected && <ConnectionDialog connection={selected} onClose={() => setSelected(null)} />}
     </section>
   );
@@ -115,7 +128,7 @@ function AddConnectionSheet({isOpen, onOpenChange}: {isOpen: boolean; onOpenChan
           <form onSubmit={onSubmit} className="flex flex-col gap-4">
             <TextField
               label="Invitation link"
-              description="The link or code the issuer gave you."
+              description="An invitation or interaction link from the person or organization you're connecting to."
               value={invitation}
               onChange={value => {
                 setInvitation(value);

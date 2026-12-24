@@ -26,7 +26,8 @@ const store = await openStore(config.store);
 const persistedDocuments = loadManifest(config.persistedDocumentsPath, logger);
 const {handler, sender} = createApp({
   persistedDocuments, store, auth: config.auth, acapy: config.acapy, webhooks: config.webhooks, push: config.push,
-  secureCookies: config.secureCookies, logger, registration: config.registration
+  secureCookies: config.secureCookies, logger, registration: config.registration,
+  shortLinks: config.shortLinks, links: config.links
 });
 
 // Messages still pending when the server last stopped.

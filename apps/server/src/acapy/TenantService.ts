@@ -5,7 +5,7 @@ import {tenantWebhookUrl} from '../events/webhooks';
 import {AcapyError, type AcapyAdmin} from './AcapyAdmin';
 
 export interface TenantSettings {
-  /** Label ACA-Py gives each subwallet. */
+  /** Label for a subwallet when the account has no name. */
   label: string;
   webhookBaseUrl: string;
   webhookSecret: string;
@@ -35,11 +35,12 @@ export class TenantService {
    * Creates a subwallet for a new account and points its webhooks here. The
    * caller saves the returned record together with the account. If that
    * fails, call `discard` so the subwallet does not linger in ACA-Py.
+   * `label` is the account's name, which its connections see.
    */
-  async provision(accountId: string): Promise<ProvisionedTenant> {
+  async provision(accountId: string, label?: string): Promise<ProvisionedTenant> {
     const walletKey = randomBytes(32).toString('base64url');
     const {walletId, token} = await this.acapy.createWallet({
-      walletName: `mobile-wallet-${accountId}`, walletKey, label: this.settings.label
+      walletName: `mobile-wallet-${accountId}`, walletKey, label: label || this.settings.label
     });
     try {
       // The webhook key derives from the wallet ID, which exists only now.
@@ -50,6 +51,11 @@ export class TenantService {
       throw error;
     }
     return {record: {accountId, walletId, walletKey, createdAt: new Date().toISOString()}, token};
+  }
+
+  /** Renames a subwallet as its connections see it. */
+  async setLabel(walletId: string, label: string): Promise<void> {
+    await this.acapy.setLabel(walletId, label || this.settings.label);
   }
 
   async discard(tenant: ProvisionedTenant): Promise<void> {

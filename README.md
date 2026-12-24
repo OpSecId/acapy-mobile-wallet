@@ -80,7 +80,9 @@ A use is taken only when the wallet is created, not when the passkey prompt
 opens.
 
 Rate limits apply in every mode, per client address: 10 wallet creations
-started and 3 finished an hour, and 30 sign-ins started every 10 minutes. The
+started and 3 finished an hour, 30 sign-ins started every 10 minutes, and 60
+short link reads a minute. Each wallet creates at most 30 invitations every 10
+minutes. The
 whole server creates at most 100 wallets an hour. IPv6 clients count by their
 /64 network. Behind a reverse proxy, set `MOBILE_WALLET_TRUSTED_PROXIES` to the
 number of proxies that append to `X-Forwarded-For` (usually 1); otherwise
@@ -104,10 +106,44 @@ a leaked key exposes one tenant only and the admin API key never leaves the
 server. Accepted events reach that tenant's open apps through the
 `walletEvents` subscription, as a topic, a state and a record ID.
 
-Connections are added from an out-of-band invitation, pasted as a link or
-JSON or scanned as a QR code. The server parses the invitation itself and does
-not follow short links. QR codes are read with the browser's BarcodeDetector,
-or a zxing polyfill whose wasm is served from the app, not from a CDN.
+## Contacts
+
+Two wallets connect when one shows its code and the other scans it.
+
+**My code** creates a single-use out-of-band invitation (DID Exchange 1.1 and
+1.0, accepted automatically) and shows a QR code of its short link,
+`{MOBILE_WALLET_ORIGIN}/oob/{id}` (Aries RFC 0434), with Copy link and Share.
+Asked for `application/json`, the short link answers with the invitation;
+otherwise it redirects to the long `?oob=` URL. Short links are kept in the
+Askar store for `MOBILE_WALLET_SHORT_LINK_TTL_HOURS` (default 24), then answer
+404. When someone connects, the code screen says so: the new connection's
+`invitationId` matches the invitation's.
+
+The server serves short links, so in production the reverse proxy must send
+`/oob/` to the server as well as `/graphql` and `/webhooks/`. In development,
+Vite proxies `/oob` to it. The service worker never caches `/oob/`.
+
+**Scan a code** (or paste a link) accepts:
+- out-of-band invitation JSON, or a URL with an `oob` parameter;
+- a VCALM interaction URL (`?iuv=1`, optionally behind `interaction:` or
+  `web+interaction:`): the server fetches its protocols and uses `didcomm`,
+  following `interact` for at most two hops. An interaction offering no
+  DIDComm is refused for now;
+- any other https URL, as a short link: JSON with the invitation, or a
+  redirect to an `oob` URL.
+
+Links are fetched by the server, with only https to public addresses (http to
+localhost is allowed when `MOBILE_WALLET_ORIGIN` is localhost). Every address
+a name resolves to is checked when connecting, redirects are checked one by
+one, and each scan makes at most 5 requests of at most 64 KB, 5 s each.
+Legacy `c_i` and `d_m` invitations are not supported. QR codes are read with
+the browser's BarcodeDetector, or a zxing polyfill whose wasm is served from
+the app, not from a CDN.
+
+Contacts see the account's name: a new subwallet's ACA-Py label is the
+account's display name, and renaming the account renames the label (best
+effort; a failure is retried at the next rename). Wallets created before this
+take the account name at their next rename.
 
 ## Webhook handlers
 
@@ -189,7 +225,7 @@ The web app is installable (it has a web app manifest and icons) and its
 service worker, `apps/web/src/sw/sw.ts`, caches the built app shell, so the
 app opens without a network. Page loads try the network first and fall back
 to the cached shell; built files come from the cache. Wallet data
-(`/graphql`) is never cached: offline, the app says so and tries again when
+(`/graphql`) and short links (`/oob/`) are never cached: offline, the app says so and tries again when
 the connection returns. A new version takes over at the next launch. In
 development the service worker caches nothing.
 

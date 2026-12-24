@@ -7,6 +7,8 @@ export interface ConnRecord {
   their_label?: string;
   alias?: string;
   created_at?: string;
+  /** The ID of the out-of-band invitation the connection came from. */
+  invitation_msg_id?: string;
 }
 
 export type ConnectionState = 'PENDING' | 'ACTIVE' | 'FAILED';
@@ -16,6 +18,7 @@ export interface Connection {
   label: string | null;
   state: ConnectionState;
   createdAt: string | null;
+  invitationId: string | null;
 }
 
 /** ACA-Py's states (RFC 160 and RFC 23 names) reduced to what the user needs. */
@@ -49,6 +52,7 @@ export function toConnection(record: ConnRecord): Connection {
     id: record.connection_id,
     label: record.alias ?? record.their_label ?? null,
     state: connectionState(record.state),
-    createdAt: acapyTime(record.created_at)
+    createdAt: acapyTime(record.created_at),
+    invitationId: record.invitation_msg_id ?? null
   };
 }

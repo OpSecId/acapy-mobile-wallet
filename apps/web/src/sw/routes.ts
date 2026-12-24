@@ -11,13 +11,14 @@ export interface PrecacheEntry {
 
 /**
  * - `network`: not handled; the browser goes to the network as usual. Wallet
- *   data (/graphql) and webhooks are never cached.
+ *   data (/graphql), webhooks and invitation short links (/oob/) are never
+ *   cached, and a short link opened as a page reaches the server.
  * - `page`: a page load; the network first, else the cached shell.
  * - `precache`: a file of the build; from the cache, else the network.
  */
 export type Strategy = 'network' | 'page' | 'precache';
 
-const NEVER_CACHED = ['/graphql', '/webhooks'];
+const NEVER_CACHED = ['/graphql', '/webhooks', '/oob'];
 
 /** A precache entry's URL as a path on this origin. */
 export const toPath = (url: string) => new URL(url, 'https://wallet.invalid/').pathname;
