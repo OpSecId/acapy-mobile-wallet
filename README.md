@@ -90,6 +90,19 @@ URL, not on localhost), which defaults to the wallet's origin when that is
 public https. On iPhone and iPad, notifications work only once the app is
 added to the Home Screen.
 
+## Offline and installing
+
+The web app is installable (it has a web app manifest and icons) and its
+service worker, `apps/web/src/sw/sw.ts`, caches the built app shell, so the
+app opens without a network. Page loads try the network first and fall back
+to the cached shell; built files come from the cache. Wallet data
+(`/graphql`) is never cached: offline, the app says so and tries again when
+the connection returns. A new version takes over at the next launch. In
+development the service worker caches nothing.
+
+The icons in `apps/web/public` are generated from the **placeholder**
+`icon.svg`; after replacing it, run `pnpm --filter @acapy-mobile-wallet/web icons`.
+
 ## Trusted documents
 
 The server runs only the GraphQL operations the web app was built with.

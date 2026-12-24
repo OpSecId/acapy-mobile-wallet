@@ -1,7 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["vite/client", "node"]
+    "types": ["vite/client", "node", "vite-plugin-pwa/vanillajs"]
   },
-  "include": ["src", "test", "vite.config.ts", "vitest.config.ts", "codegen.ts"]
+  "include": ["src", "test", "vite.config.ts", "vitest.config.ts", "codegen.ts", "pwa-assets.config.ts"],
+  "exclude": ["src/sw/sw.ts"]
 }
