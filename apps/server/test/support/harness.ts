@@ -54,7 +54,7 @@ export const sha256Hex = (text: string) => 'sha256:' + createHash('sha256').upda
  */
 export async function startServer(documents: string[], {
   secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201, logger, webhookLog, registration = {},
-  messageSender, fetcher, shortLinks, verification
+  messageSender, fetcher, shortLinks, accountVerification
 }: {
   secureCookies?: boolean;
   sessionTtlMs?: number;
@@ -68,7 +68,7 @@ export async function startServer(documents: string[], {
   fetcher?: PublicFetcher;
   shortLinks?: AppOptions['shortLinks'];
   /** Default: email and SMS senders that keep each message in `outbox`. */
-  verification?: AppOptions['verification'];
+  accountVerification?: AppOptions['accountVerification'];
 } = {}) {
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   const manifest = Object.fromEntries(documents.map(doc => [sha256Hex(doc), doc]));
@@ -96,7 +96,7 @@ export async function startServer(documents: string[], {
     registration: {...registration, rateLimits: {...UNLIMITED, ...registration.rateLimits}},
     messageSender,
     shortLinks,
-    verification: verification ?? {
+    accountVerification: accountVerification ?? {
       email: async ({to, subject, text}) => {
         outbox.push({kind: 'email', to, text: `${subject}\n${text}`});
       },

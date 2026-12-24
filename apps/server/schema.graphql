@@ -15,6 +15,20 @@ type AccountRenamed {
   passkey: PasskeyUserDetails!
 }
 
+"""What this server can send verification codes to."""
+type AccountVerificationChannels {
+  email: Boolean!
+  phone: Boolean!
+}
+
+"""A code is on its way."""
+type AccountVerificationStarted {
+  expiresAt: DateTime!
+
+  """The address or number, as the server reads it."""
+  sentTo: String!
+}
+
 """
 A DIDComm connection between this wallet and another party, such as an issuer.
 """
@@ -239,12 +253,12 @@ type Mutation {
   signOut: Boolean!
 
   """Sends a code to an email address, to verify the account. Rate limited."""
-  startEmailVerification(email: String!): VerificationStarted!
+  startEmailVerification(email: String!): AccountVerificationStarted!
 
   """
   Texts a code to a phone number in international form, to verify the account. Rate limited.
   """
-  startPhoneVerification(phone: String!): VerificationStarted!
+  startPhoneVerification(phone: String!): AccountVerificationStarted!
 
   """
   Changes what this wallet keeps about a connection. A value replaces, null or an empty string clears, and a field left out stays.
@@ -311,6 +325,8 @@ input PushSubscriptionInput {
 }
 
 type Query {
+  """What this server can send verification codes to."""
+  accountVerificationChannels: AccountVerificationChannels!
   connection(id: ID!): Connection
 
   """This wallet's connections, newest first."""
@@ -344,9 +360,6 @@ type Query {
   Who can create a wallet, so the sign-in screen offers the right actions.
   """
   registrationMode: RegistrationMode!
-
-  """What this server can send verification codes to."""
-  verificationChannels: VerificationChannels!
 
   """
   The signed-in wallet's recent webhook calls, newest first. Kept for 7 days, at most 500.
@@ -382,20 +395,6 @@ enum RegistrationMode {
 type Subscription {
   """Events from the agent for the signed-in wallet, as they arrive."""
   walletEvents: WalletEvent!
-}
-
-"""What this server can send verification codes to."""
-type VerificationChannels {
-  email: Boolean!
-  phone: Boolean!
-}
-
-"""A code is on its way."""
-type VerificationStarted {
-  expiresAt: DateTime!
-
-  """The address or number, as the server reads it."""
-  sentTo: String!
 }
 
 """

@@ -20,9 +20,9 @@ import {
   BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConfirmEmailMutation, ConnectionsQuery,
   ConversationsQuery, CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation,
   MarkConversationReadMutation, MeQuery, MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation,
-  StartEmailVerificationMutation, UpdateContactMutation, VerificationChannelsQuery, WebhookLogQuery, WebhookTopicsQuery,
-  BeginAddPasskeyMutation, BeginStepUpMutation, FinishAddPasskeyMutation, FinishStepUpMutation, PasskeysQuery,
-  RemovePasskeyMutation
+  StartEmailVerificationMutation, UpdateContactMutation, AccountVerificationChannelsQuery, WebhookLogQuery,
+  WebhookTopicsQuery, BeginAddPasskeyMutation, BeginStepUpMutation, FinishAddPasskeyMutation, FinishStepUpMutation,
+  PasskeysQuery, RemovePasskeyMutation
 } from '../src/operations';
 import {toContacts} from '../src/contacts';
 
@@ -46,7 +46,7 @@ async function setup() {
     webhooks: {secret: 'test-webhook-secret', baseUrl: 'http://wallet.test'},
     push: {publicKey: 'test-public-key', privateKey: 'test-private-key', subject: 'mailto:test@example.org'},
     secureCookies: false,
-    verification: {email: async message => {
+    accountVerification: {email: async message => {
       outbox.push(message);
     }}
   });
@@ -270,7 +270,7 @@ describe('verifying the account through Apollo Client', () => {
     const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
     await client.mutate({mutation: FinishRegistrationMutation,
       variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
-    expect((await client.query({query: VerificationChannelsQuery})).data!.verificationChannels)
+    expect((await client.query({query: AccountVerificationChannelsQuery})).data!.accountVerificationChannels)
       .toMatchObject({email: true, phone: false});
     expect((await client.query({query: MeQuery, fetchPolicy: 'network-only'})).data!.me).toMatchObject({verified: false});
 

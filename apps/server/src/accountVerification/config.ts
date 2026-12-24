@@ -21,7 +21,7 @@ function need(env: Record<string, string | undefined>, name: string, because: st
  * that kind off. The log transports write codes to the server log, so they
  * are refused unless the web app's origin is this machine.
  */
-export function verificationConfig(env: Record<string, string | undefined>, origin: string):
+export function accountVerificationConfig(env: Record<string, string | undefined>, origin: string):
   {email: EmailConfig; sms: SmsConfig} {
   const emailTransport = env.MOBILE_WALLET_EMAIL_TRANSPORT || undefined;
   const smsProvider = env.MOBILE_WALLET_SMS_PROVIDER || undefined;
@@ -64,7 +64,7 @@ export function verificationConfig(env: Record<string, string | undefined>, orig
 }
 
 /** The senders for a configuration. */
-export function createVerificationSenders({email, sms}: {email: EmailConfig; sms: SmsConfig}, logger: Logger):
+export function createAccountVerificationSenders({email, sms}: {email: EmailConfig; sms: SmsConfig}, logger: Logger):
   {email?: EmailSender; sms?: SmsSender} {
   const log = createLogSenders(logger);
   return {
