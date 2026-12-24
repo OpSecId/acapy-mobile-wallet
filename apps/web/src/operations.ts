@@ -10,9 +10,15 @@ export const MeQuery = graphql(`
   }
 `);
 
+export const RegistrationModeQuery = graphql(`
+  query RegistrationMode {
+    registrationMode
+  }
+`);
+
 export const BeginRegistrationMutation = graphql(`
-  mutation BeginRegistration($displayName: String!) {
-    beginRegistration(displayName: $displayName)
+  mutation BeginRegistration($displayName: String!, $inviteCode: String) {
+    beginRegistration(displayName: $displayName, inviteCode: $inviteCode)
   }
 `);
 

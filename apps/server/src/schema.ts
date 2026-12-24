@@ -4,11 +4,14 @@ import {GraphQLError} from 'graphql';
 import {AcapyError} from './acapy/AcapyAdmin';
 import {toConnection, type ConnRecord, type Connection} from './acapy/connections';
 import {InvitationError, parseInvitation} from './acapy/invitations';
-import {authError, type AuthService, type PasskeyUserDetails, type ResolvedSession} from './auth/AuthService';
+import {
+  authError, type AuthService, type PasskeyUserDetails, type RegistrationMode, type ResolvedSession
+} from './auth/AuthService';
 import type {AccountRecord} from './auth/records';
 import type {EventBus, WalletEvent} from './events/bus';
 import type {Presence} from './events/presence';
 import type {ResponseCookies} from './http/cookies';
+import type {RateLimiter} from './limits/RateLimiter';
 import {PushSubscriptionError, type PushService} from './push/PushService';
 import type {TopicRegistration, WebhookDispatcher} from './webhooks/WebhookDispatcher';
 import type {WebhookLog, WebhookLogEntry, WebhookOutcome} from './webhooks/WebhookLog';
@@ -42,6 +45,9 @@ export interface Context {
   ceremonyToken?: string;
   cookies: ResponseCookies;
   cookieSettings: CookieSettings;
+  /** The client's address (an IPv6 /64), the key for per-client rate limits. */
+  clientAddress: string;
+  limiter: RateLimiter;
 }
 
 const builder = new SchemaBuilder<{
@@ -106,6 +112,15 @@ const WalletEventRef = builder.objectRef<WalletEvent>('WalletEvent').implement({
     recordId: t.exposeString('recordId', {nullable: true, description: 'The ID of the record that changed.'}),
     receivedAt: t.expose('receivedAt', {type: 'DateTime'})
   })
+});
+
+const RegistrationModeRef = builder.enumType('RegistrationMode', {
+  description: 'Who can create a wallet on this server. Existing users can always sign in.',
+  values: {
+    OPEN: {value: 'open', description: 'Anyone can create a wallet.'},
+    INVITE: {value: 'invite', description: 'Creating a wallet needs an invite code.'},
+    CLOSED: {value: 'closed', description: 'No new wallets.'}
+  } as const satisfies Record<string, {value: RegistrationMode; description: string}>
 });
 
 const ConnectionStateRef = builder.enumType('ConnectionState', {
@@ -229,6 +244,11 @@ builder.queryType({
       description: 'The signed-in account, or null when signed out.',
       resolve: (_root, _args, {account}) => account
     }),
+    registrationMode: t.field({
+      type: RegistrationModeRef,
+      description: 'Who can create a wallet, so the sign-in screen offers the right actions.',
+      resolve: (_root, _args, {auth}) => auth.registrationMode
+    }),
     pushPublicKey: t.string({
       description: 'The server\'s VAPID public key (base64url), the applicationServerKey for PushManager.subscribe.',
       resolve: (_root, _args, {push}) => push.publicKey
@@ -300,10 +320,15 @@ builder.mutationType({
     beginRegistration: t.field({
       type: 'JSON',
       description: 'Starts creating an account with a new passkey. Returns WebAuthn creation options. ' +
-        'An empty name gets a generated one, such as "Amber Falcon".',
-      args: {displayName: t.arg.string({required: true})},
-      resolve: async (_root, {displayName}, ctx) => {
-        const {options, ceremonyToken} = await ctx.auth.beginRegistration(displayName);
+        'An empty name gets a generated one, such as "Amber Falcon". In registration mode INVITE, ' +
+        'inviteCode must be a live invite code. Rate limited per client.',
+      args: {
+        displayName: t.arg.string({required: true}),
+        inviteCode: t.arg.string({description: 'Such as "K7QM-2HZD". Case and separators do not matter.'})
+      },
+      resolve: async (_root, {displayName, inviteCode}, ctx) => {
+        ctx.limiter.enforce('beginRegistration', ctx.clientAddress);
+        const {options, ceremonyToken} = await ctx.auth.beginRegistration(displayName, inviteCode);
         startCeremony(ctx, ceremonyToken);
         return options;
       }
@@ -313,6 +338,7 @@ builder.mutationType({
       description: 'Verifies the new passkey, creates the account and signs in.',
       args: {response: t.arg({type: 'JSON', required: true})},
       resolve: async (_root, {response}, ctx) => {
+        ctx.limiter.enforce('finishRegistration', ctx.clientAddress);
         const {token, account} = await ctx.auth.finishRegistration(
           ctx.ceremonyToken, credentialResponse<RegistrationResponseJSON>(response));
         signIn(ctx, token);
@@ -323,6 +349,7 @@ builder.mutationType({
       type: 'JSON',
       description: 'Starts signing in with a passkey. Returns WebAuthn request options.',
       resolve: async (_root, _args, ctx) => {
+        ctx.limiter.enforce('beginSignIn', ctx.clientAddress);
         const {options, ceremonyToken} = await ctx.auth.beginSignIn();
         startCeremony(ctx, ceremonyToken);
         return options;

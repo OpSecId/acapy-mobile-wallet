@@ -9,6 +9,7 @@
   },
   "scripts": {
     "setup:env": "pnpm --filter @acapy-mobile-wallet/server run setup-env",
+    "invite": "pnpm --filter @acapy-mobile-wallet/server run invite",
     "acapy:up": "docker compose -f docker/compose.dev.yml --env-file .env up -d --wait",
     "acapy:down": "docker compose -f docker/compose.dev.yml --env-file .env down",
     "acapy:logs": "docker compose -f docker/compose.dev.yml --env-file .env logs -f acapy",

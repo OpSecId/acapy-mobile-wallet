@@ -6,11 +6,14 @@ import {createServerAdapter} from '@whatwg-node/server';
 import {createYoga} from 'graphql-yoga';
 import {AcapyAdmin} from './acapy/AcapyAdmin';
 import {TenantService} from './acapy/TenantService';
-import {AuthService, type AuthSettings} from './auth/AuthService';
+import {AuthService, type AuthSettings, type RegistrationMode} from './auth/AuthService';
+import {InviteService} from './auth/InviteService';
 import {createEventBus} from './events/bus';
 import {createPresence} from './events/presence';
 import {createWebhookHandler} from './events/webhooks';
 import {readCookie, ResponseCookies} from './http/cookies';
+import {clientAddress} from './limits/clientAddress';
+import {DEFAULT_RATE_LIMITS, RateLimiter, type RateLimitSettings} from './limits/RateLimiter';
 import {silentLogger, type Logger} from './log';
 import {Notifier} from './notifications/Notifier';
 import {PushService, type PushSettings} from './push/PushService';
@@ -49,6 +52,25 @@ export interface AppOptions {
   logger?: Logger;
   /** Retention and size limits of each wallet's webhook log. */
   webhookLog?: Partial<WebhookLogSettings>;
+  /** Who can create a wallet, and the rate limits on creating wallets and signing in. */
+  registration?: {
+    /** Defaults to open. */
+    mode?: RegistrationMode;
+    /**
+     * How many proxies in front of the server append to X-Forwarded-For.
+     * Defaults to 0: the header is ignored and the socket's peer is the client.
+     */
+    trustedProxies?: number;
+    rateLimits?: Partial<RateLimitSettings>;
+  };
+}
+
+/** What the HTTP server passes with each request. */
+interface ServerContext {
+  /** Node's request, when served by node:http. */
+  req?: {socket?: {remoteAddress?: string}};
+  /** The client's address, for callers without a socket, such as tests. */
+  remoteAddress?: string;
 }
 
 // ACA-Py topics use letters, digits, underscores and hyphens (revocation-notification).
@@ -61,7 +83,7 @@ const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_-]+)\/?$/;
  */
 export function createApp({
   persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, push: pushSettings, secureCookies,
-  logger = silentLogger(), webhookLog: webhookLogSettings
+  logger = silentLogger(), webhookLog: webhookLogSettings, registration = {}
 }: AppOptions) {
   const acapy = new AcapyAdmin({
     adminUrl: acapySettings.adminUrl, apiKey: acapySettings.adminApiKey, fetch: acapySettings.fetch
@@ -69,7 +91,12 @@ export function createApp({
   const tenants = new TenantService(store, acapy, {
     label: acapySettings.walletLabel, webhookBaseUrl: webhooks.baseUrl, webhookSecret: webhooks.secret
   });
-  const auth = new AuthService(store, authSettings, tenants);
+  const limiter = new RateLimiter({...DEFAULT_RATE_LIMITS, ...registration.rateLimits});
+  const invites = new InviteService(store);
+  const auth = new AuthService(store, authSettings, tenants, {
+    mode: registration.mode ?? 'open', invites, limiter
+  });
+  const trustedProxies = registration.trustedProxies ?? 0;
   const events = createEventBus();
   const presence = createPresence();
   const push = new PushService(store, pushSettings, logger.child({module: 'push'}));
@@ -95,12 +122,12 @@ export function createApp({
     ceremonyMaxAgeSeconds: Math.floor(authSettings.ceremonyTtlMs / 1000)
   };
 
-  const yoga = createYoga<{cookies: ResponseCookies}, Context>({
+  const yoga = createYoga<{cookies: ResponseCookies; clientAddress: string}, Context>({
     schema,
     graphiql: false,
     landingPage: false,
     logging: new YogaLogger({level: yogaLevel, writers: [new PinoLogWriter(graphqlLogger)]}),
-    context: async ({request, cookies}) => {
+    context: async ({request, cookies, clientAddress}) => {
       const sessionToken = readCookie(request, cookieSettings.sessionName);
       const session = await auth.resolveSession(sessionToken);
       const tenant: TenantApi | null = session && sessionToken ?
@@ -122,7 +149,9 @@ export function createApp({
         sessionToken,
         ceremonyToken: readCookie(request, cookieSettings.ceremonyName),
         cookies,
-        cookieSettings
+        cookieSettings,
+        clientAddress,
+        limiter
       };
     },
     plugins: [
@@ -135,11 +164,14 @@ export function createApp({
     ]
   });
 
-  const handler = createServerAdapter(async (request: Request) => {
+  const handler = createServerAdapter<ServerContext>(async (request, serverContext) => {
     const {pathname} = new URL(request.url);
     if(pathname === yoga.graphqlEndpoint) {
       const cookies = new ResponseCookies();
-      const response = await yoga.fetch(request, {cookies});
+      const address = clientAddress(
+        serverContext.req?.socket?.remoteAddress ?? serverContext.remoteAddress,
+        request.headers.get('x-forwarded-for'), trustedProxies);
+      const response = await yoga.fetch(request, {cookies, clientAddress: address});
       cookies.applyTo(response.headers);
       return response;
     }
@@ -150,7 +182,7 @@ export function createApp({
     return new Response('Not found', {status: 404});
   });
 
-  return {handler, auth, tenants, events, push, dispatcher, webhookLog};
+  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter};
 }
 
 export type App = ReturnType<typeof createApp>;
