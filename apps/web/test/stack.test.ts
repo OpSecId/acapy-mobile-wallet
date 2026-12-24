@@ -18,8 +18,8 @@ import {createApolloClient} from '../src/apollo';
 import manifest from '../src/gql/persisted-documents.json';
 import {
   BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConnectionsQuery, ConversationsQuery,
-  FinishRegistrationMutation, FinishSignInMutation, MarkConversationReadMutation, MeQuery, MessagesQuery,
-  RenameAccountMutation, SendMessageMutation, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
+  CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation, MarkConversationReadMutation, MeQuery,
+  MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
 } from '../src/operations';
 import {toContacts} from '../src/contacts';
 
@@ -213,6 +213,23 @@ describe('messages through Apollo Client', () => {
     await client.mutate({mutation: MarkConversationReadMutation, variables: {connectionId: 'c-1'}});
     expect(await contacts()).toMatchObject([{unreadCount: 0, lastMessage: {direction: 'SENT', preview: 'Thanks!'}}]);
     app.sender.stop();
+    await close();
+  });
+});
+
+describe('contacts through Apollo Client', () => {
+  test('my code is a short link on this origin that answers with the invitation', async () => {
+    const {client, handler, close} = await setup();
+    const authenticator = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+
+    const created = await client.mutate({mutation: CreateInvitationMutation});
+    const code = created.data!.createInvitation;
+    expect(code.url).toMatch(new RegExp(`^${ORIGIN}/oob/[A-Za-z0-9_-]+$`));
+    const response = await handler(new Request(code.url, {headers: {accept: 'application/json'}}));
+    expect(await response.json()).toMatchObject({'@id': code.invitationId, label: 'Alex'});
     await close();
   });
 });

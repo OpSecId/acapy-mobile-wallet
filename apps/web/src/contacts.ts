@@ -18,6 +18,8 @@ export interface Contact {
   name: string;
   state: Connection['state'];
   addedAt: string | null;
+  /** The out-of-band invitation the connection came from, such as this wallet's code. */
+  invitationId: string | null;
   lastMessage: {
     preview: string;
     direction: Conversation['lastDirection'];
@@ -43,6 +45,7 @@ export function toContacts(connections: readonly Connection[], conversations: re
       name: contactName(connection),
       state: connection.state,
       addedAt: connection.createdAt ?? null,
+      invitationId: connection.invitationId ?? null,
       lastMessage: conversation ? {
         preview: conversation.preview,
         direction: conversation.lastDirection,

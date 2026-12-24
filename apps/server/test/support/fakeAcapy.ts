@@ -18,6 +18,8 @@ export interface FakeWallet {
   received: unknown[];
   /** Basic messages the wallet handed to the agent for a ready connection. */
   sent: Array<{connectionId: string; content: unknown}>;
+  /** Invitations the wallet created: the query and body of each request. */
+  created: Array<{query: Record<string, string>; body: Record<string, unknown>}>;
 }
 
 // ACA-Py's ConnRecord.is_ready; it answers 200 for other states but sends nothing.
@@ -54,9 +56,24 @@ export function createFakeAcapy() {
       }
       const id = randomUUID();
       wallet.connections.set(id, {
-        connection_id: id, state: 'request', their_label: body.label, created_at: '2026-12-22 21:18:57.123456Z'
+        connection_id: id, state: 'request', their_label: body.label, created_at: '2026-12-22 21:18:57.123456Z',
+        invitation_msg_id: body['@id']
       });
       return json(200, {oob_id: randomUUID(), state: 'prepare-response', connection_id: id});
+    }
+    if(method === 'POST' && pathname === '/out-of-band/create-invitation') {
+      wallet.created.push({query: Object.fromEntries(url.searchParams), body});
+      const invitation = {
+        '@type': 'https://didcomm.org/out-of-band/1.1/invitation', '@id': randomUUID(),
+        label: body.my_label ?? wallet.label, handshake_protocols: body.handshake_protocols,
+        services: [{id: '#inline', type: 'did-communication', recipientKeys: ['did:key:z6Mkfake'],
+          serviceEndpoint: 'http://agent.test:8030'}]
+      };
+      const oob = Buffer.from(JSON.stringify(invitation)).toString('base64url');
+      return json(200, {
+        invi_msg_id: invitation['@id'], oob_id: randomUUID(), state: 'initial', invitation,
+        invitation_url: `http://agent.test:8030?oob=${oob}`
+      });
     }
     if(method === 'GET' && pathname === '/connections') {
       return json(200, {results: [...wallet.connections.values()]});
@@ -117,7 +134,7 @@ export function createFakeAcapy() {
       const wallet: FakeWallet = {
         walletId: randomUUID(), walletName: String(body.wallet_name), walletKey: String(body.wallet_key),
         label: String(body.label), webhookUrls: [], tokens: [],
-        connections: new Map(), received: [], sent: []
+        connections: new Map(), received: [], sent: [], created: []
       };
       wallets.set(wallet.walletId, wallet);
       return json(200, {wallet_id: wallet.walletId, token: issue(wallet)});
@@ -128,8 +145,16 @@ export function createFakeAcapy() {
       return json(404, {message: 'Not found'});
     }
     if(request.method === 'PUT' && !match[2]) {
-      wallet.webhookUrls = body.wallet_webhook_urls as string[];
-      wallet.dispatchType = body.wallet_dispatch_type as string;
+      // Like ACA-Py: only the settings sent change.
+      if(body.wallet_webhook_urls !== undefined) {
+        wallet.webhookUrls = body.wallet_webhook_urls as string[];
+      }
+      if(body.wallet_dispatch_type !== undefined) {
+        wallet.dispatchType = body.wallet_dispatch_type as string;
+      }
+      if(body.label !== undefined) {
+        wallet.label = String(body.label);
+      }
       return json(200, {});
     }
     if(body.wallet_key !== wallet.walletKey) {

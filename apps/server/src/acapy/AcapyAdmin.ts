@@ -51,6 +51,14 @@ export class AcapyAdmin {
     });
   }
 
+  /**
+   * Sets a subwallet's label: the name its connections see, in its
+   * invitations and its connection requests.
+   */
+  async setLabel(walletId: string, label: string): Promise<void> {
+    await this.admin('PUT', `/multitenancy/wallet/${encodeURIComponent(walletId)}`, {label});
+  }
+
   /** A new bearer token for a subwallet. */
   async getToken(walletId: string, walletKey: string): Promise<string> {
     const body = await this.admin<{token: string}>('POST',

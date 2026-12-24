@@ -12,8 +12,8 @@ const message = (id: string, createdAt: string, extra: Partial<ChatMessage> = {}
   createdAt, sentAt: null, ...extra
 });
 
-const connection = (id: string, label: string | null, createdAt: string | null, state: Contact['state'] = 'ACTIVE') =>
-  ({__typename: 'Connection' as const, id, label, state, createdAt});
+const connection = (id: string, label: string | null, createdAt: string | null, state: Contact['state'] = 'ACTIVE',
+  invitationId: string | null = null) => ({__typename: 'Connection' as const, id, label, state, createdAt, invitationId});
 
 const conversation = (connectionId: string, lastMessageAt: string, extra = {}) => ({
   __typename: 'Conversation' as const, connectionId, preview: 'Hello', lastMessageId: 'r:1',
@@ -64,11 +64,11 @@ describe('contacts', () => {
     const contacts = toContacts([
       connection('quiet', 'Quiet Co', at(20)),
       connection('chatty', 'Chatty Co', at(1)),
-      connection('new', 'New Co', at(22))
+      connection('new', 'New Co', at(22), 'PENDING', 'invitation-1')
     ], [conversation('chatty', at(23), {unreadCount: 3}), conversation('gone', at(23, 12))]);
     expect(contacts.map(c => c.id)).toEqual(['chatty', 'new', 'quiet']);
-    expect(contacts[0]).toMatchObject({name: 'Chatty Co', unreadCount: 3, lastMessage: {preview: 'Hello'}});
-    expect(contacts[1]).toMatchObject({lastMessage: null, unreadCount: 0});
+    expect(contacts[0]).toMatchObject({name: 'Chatty Co', unreadCount: 3, lastMessage: {preview: 'Hello'}, invitationId: null});
+    expect(contacts[1]).toMatchObject({lastMessage: null, unreadCount: 0, invitationId: 'invitation-1'});
   });
 
   test('a connection without a label gets a placeholder name', () => {

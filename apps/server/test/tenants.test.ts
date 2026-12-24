@@ -17,7 +17,7 @@ async function setup() {
 }
 
 describe('tenant setup at registration', () => {
-  test('creates a subwallet with its own webhook key and saves it with the account', async () => {
+  test('creates a subwallet named for the account, with its own webhook key, and saves it with the account', async () => {
     const {app, acapy, client, authenticator} = await setup();
     const result = await register(client, authenticator);
     expect(result.errors).toBeUndefined();
@@ -26,7 +26,7 @@ describe('tenant setup at registration', () => {
     expect(acapy.wallets.size).toBe(1);
     const [wallet] = acapy.wallets.values();
     expect(wallet!.walletName).toBe(`mobile-wallet-${account.id}`);
-    expect(wallet!.label).toBe('Test Wallet');
+    expect(wallet!.label).toBe('Alex');
     expect(wallet!.walletKey.length).toBeGreaterThanOrEqual(43);
     expect(wallet!.webhookUrls).toEqual([
       `${WEBHOOK_BASE_URL}/webhooks#${tenantWebhookKey(WEBHOOK_SECRET, wallet!.walletId)}`

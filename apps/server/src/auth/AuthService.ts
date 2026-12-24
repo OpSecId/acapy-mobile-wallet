@@ -169,7 +169,7 @@ export class AuthService {
     limiter.enforce('newWallet', SERVER_WIDE);
     // Create the ACA-Py subwallet first: if that fails, no account exists and
     // the user can simply try again.
-    const tenant = await this.tenants.provision(account.id);
+    const tenant = await this.tenants.provision(account.id, account.displayName);
     try {
       await inTransaction(this.store, async session => {
         if(mode === 'invite') {
@@ -261,7 +261,10 @@ export class AuthService {
    * The account for a session cookie, or null. Extends the session's expiry
    * when it was last extended more than an hour ago.
    */
-  /** Renames an account. Returns the details the browser needs to rename its passkey too. */
+  /**
+   * Renames an account, and its subwallet's label, which new connections
+   * see. Returns the details the browser needs to rename its passkey too.
+   */
   async renameAccount(accountId: string, displayName: string):
     Promise<{account: AccountRecord; passkey: PasskeyUserDetails}> {
     const name = checkName(displayName);
@@ -277,6 +280,12 @@ export class AuthService {
       await session.replace({category: CATEGORY.account, name: accountId, value: {...updated}});
       return updated;
     });
+    // The new name is saved either way: if the agent cannot be reached, the
+    // next rename sets its label.
+    const tenant = await this.tenants.forAccount(accountId);
+    if(tenant) {
+      await this.tenants.setLabel(tenant.walletId, name).catch(() => {});
+    }
     return {
       account,
       passkey: {rpId: this.settings.rpId, userId: account.webauthnUserId, name, displayName: name}

@@ -12,6 +12,8 @@ import {createEventBus} from './events/bus';
 import {createPresence} from './events/presence';
 import {createWebhookHandler} from './events/webhooks';
 import {readCookie, ResponseCookies} from './http/cookies';
+import {createPublicFetcher, type PublicFetcher} from './invitations/publicFetch';
+import {SHORT_LINK_PATH, ShortLinks} from './invitations/ShortLinks';
 import {clientAddress} from './limits/clientAddress';
 import {DEFAULT_RATE_LIMITS, RateLimiter, type RateLimitSettings} from './limits/RateLimiter';
 import {silentLogger, type Logger} from './log';
@@ -56,6 +58,14 @@ export interface AppOptions {
   webhookLog?: Partial<WebhookLogSettings>;
   /** Retries of basic messages that could not be sent. */
   messageSender?: Partial<MessageSenderSettings>;
+  /** Short invitation links: served from `baseUrl` (default: the web app's origin) for `ttlMs` (default: 24 hours). */
+  shortLinks?: {baseUrl?: string; ttlMs?: number};
+  /**
+   * Opening links users scan or paste (interaction URLs, short links).
+   * `allowLocalhost` permits http:// to localhost, for development.
+   * `fetcher` replaces the network, for tests.
+   */
+  links?: {allowLocalhost?: boolean; fetcher?: PublicFetcher};
   /** Who can create a wallet, and the rate limits on creating wallets and signing in. */
   registration?: {
     /** Defaults to open. */
@@ -87,7 +97,8 @@ const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_-]+)\/?$/;
  */
 export function createApp({
   persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, push: pushSettings, secureCookies,
-  logger = silentLogger(), webhookLog: webhookLogSettings, registration = {}, messageSender: messageSenderSettings
+  logger = silentLogger(), webhookLog: webhookLogSettings, registration = {}, messageSender: messageSenderSettings,
+  shortLinks: shortLinkSettings = {}, links = {}
 }: AppOptions) {
   const acapy = new AcapyAdmin({
     adminUrl: acapySettings.adminUrl, apiKey: acapySettings.adminApiKey, fetch: acapySettings.fetch
@@ -107,6 +118,10 @@ export function createApp({
   const notifier = new Notifier(presence, push, logger.child({module: 'notifications'}));
   const webhookLog = new WebhookLog(store, webhookLogSettings);
   const webhookLogger = logger.child({module: 'webhooks'});
+  const shortLinks = new ShortLinks(store, {
+    baseUrl: shortLinkSettings.baseUrl ?? authSettings.origin, ttlMs: shortLinkSettings.ttlMs ?? 24 * 60 * 60 * 1000
+  });
+  const fetcher = links.fetcher ?? createPublicFetcher({allowLocalhost: links.allowLocalhost});
   const messages = new MessageStore(store);
   const sender = new MessageSender({
     messages, tenants, events, logger: logger.child({module: 'messages'})
@@ -163,7 +178,9 @@ export function createApp({
         clientAddress,
         limiter,
         messages,
-        sender
+        sender,
+        shortLinks,
+        fetcher
       };
     },
     plugins: [
@@ -178,11 +195,11 @@ export function createApp({
 
   const handler = createServerAdapter<ServerContext>(async (request, serverContext) => {
     const {pathname} = new URL(request.url);
+    const address = clientAddress(
+      serverContext.req?.socket?.remoteAddress ?? serverContext.remoteAddress,
+      request.headers.get('x-forwarded-for'), trustedProxies);
     if(pathname === yoga.graphqlEndpoint) {
       const cookies = new ResponseCookies();
-      const address = clientAddress(
-        serverContext.req?.socket?.remoteAddress ?? serverContext.remoteAddress,
-        request.headers.get('x-forwarded-for'), trustedProxies);
       const response = await yoga.fetch(request, {cookies, clientAddress: address});
       cookies.applyTo(response.headers);
       return response;
@@ -191,10 +208,39 @@ export function createApp({
     if(webhook) {
       return handleWebhook(request, webhook[1]!);
     }
+    const shortLink = SHORT_LINK_PATH.exec(pathname);
+    if(shortLink) {
+      return serveShortLink(request, shortLink[1]!, address);
+    }
     return new Response('Not found', {status: 404});
   });
 
-  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter, messages, sender};
+  /**
+   * An invitation's short link (Aries RFC 0434): its invitation as JSON for
+   * clients that ask for it, else a redirect to the long invitation URL.
+   */
+  async function serveShortLink(request: Request, id: string, address: string): Promise<Response> {
+    const noStore = {'cache-control': 'no-store'};
+    if(request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method not allowed', {status: 405, headers: {...noStore, allow: 'GET, HEAD'}});
+    }
+    const waitMs = limiter.take('shortLink', address);
+    if(waitMs > 0) {
+      return new Response('Too many requests', {
+        status: 429, headers: {...noStore, 'retry-after': String(Math.ceil(waitMs / 1000))}
+      });
+    }
+    const record = await shortLinks.get(id);
+    if(!record) {
+      return new Response('This invitation has expired or does not exist.', {status: 404, headers: noStore});
+    }
+    if((request.headers.get('accept') ?? '').includes('application/json')) {
+      return Response.json(record.invitation, {headers: noStore});
+    }
+    return new Response(null, {status: 302, headers: {...noStore, location: record.invitationUrl}});
+  }
+
+  return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter, messages, sender, shortLinks};
 }
 
 export type App = ReturnType<typeof createApp>;

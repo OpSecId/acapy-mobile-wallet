@@ -3,7 +3,7 @@ import type {AuthenticationResponseJSON, RegistrationResponseJSON} from '@simple
 import {GraphQLError} from 'graphql';
 import {AcapyError} from './acapy/AcapyAdmin';
 import {toConnection, type ConnRecord, type Connection} from './acapy/connections';
-import {InvitationError, parseInvitation} from './acapy/invitations';
+import {InvitationError} from './acapy/invitations';
 import {
   authError, type AuthService, type PasskeyUserDetails, type RegistrationMode, type ResolvedSession
 } from './auth/AuthService';
@@ -11,6 +11,9 @@ import type {AccountRecord} from './auth/records';
 import type {EventBus, WalletEvent} from './events/bus';
 import type {Presence} from './events/presence';
 import type {ResponseCookies} from './http/cookies';
+import type {PublicFetcher} from './invitations/publicFetch';
+import {resolveInvitation} from './invitations/resolveInvitation';
+import type {ShortLinks} from './invitations/ShortLinks';
 import type {RateLimiter} from './limits/RateLimiter';
 import type {MessageSender} from './messages/MessageSender';
 import {
@@ -54,6 +57,9 @@ export interface Context {
   limiter: RateLimiter;
   messages: MessageStore;
   sender: MessageSender;
+  shortLinks: ShortLinks;
+  /** Opens links users scan or paste, keeping to public https addresses. */
+  fetcher: PublicFetcher;
 }
 
 const builder = new SchemaBuilder<{
@@ -144,7 +150,10 @@ const ConnectionRef = builder.objectRef<Connection>('Connection').implement({
     id: t.exposeID('id'),
     label: t.exposeString('label', {nullable: true, description: 'The name the other party gave.'}),
     state: t.expose('state', {type: ConnectionStateRef}),
-    createdAt: t.expose('createdAt', {type: 'DateTime', nullable: true})
+    createdAt: t.expose('createdAt', {type: 'DateTime', nullable: true}),
+    invitationId: t.exposeID('invitationId', {
+      nullable: true, description: 'The out-of-band invitation it came from, such as one from createInvitation.'
+    })
   })
 });
 
@@ -152,6 +161,25 @@ const OUTCOMES: Record<WebhookOutcome, string> = {
   handled: 'HANDLED', ignored: 'IGNORED', not_implemented: 'NOT_IMPLEMENTED', unknown_topic: 'UNKNOWN_TOPIC',
   error: 'ERROR'
 };
+
+interface ContactInvitation {
+  url: string;
+  invitationUrl: string;
+  invitationId: string;
+  expiresAt: string;
+}
+
+const ContactInvitationRef = builder.objectRef<ContactInvitation>('ContactInvitation').implement({
+  description: 'A single-use invitation to connect with this wallet, for someone else to scan.',
+  fields: t => ({
+    url: t.exposeString('url', {description: 'The short link to the invitation: what the QR code shows.'}),
+    invitationUrl: t.exposeString('invitationUrl', {description: 'The full out-of-band invitation URL.'}),
+    invitationId: t.exposeID('invitationId', {
+      description: 'The invitation message ID: the invitationId of the connection it leads to.'
+    }),
+    expiresAt: t.expose('expiresAt', {type: 'DateTime', description: 'When the short link stops working.'})
+  })
+});
 
 const WebhookOutcomeRef = builder.enumType('WebhookOutcome', {
   description: 'What the server did with a webhook.',
@@ -455,7 +483,7 @@ builder.mutationType({
         const tenant = requireTenant(ctx);
         let message;
         try {
-          message = parseInvitation(invitation);
+          message = await resolveInvitation(invitation, ctx.fetcher);
         } catch(error) {
           if(error instanceof InvitationError) {
             throw new GraphQLError(error.message, {extensions: {code: 'BAD_USER_INPUT'}});
@@ -476,6 +504,23 @@ builder.mutationType({
           return null;
         }
         return toConnection(await tenant<ConnRecord>('GET', connectionPath(record.connection_id)));
+      }
+    }),
+    createInvitation: t.field({
+      type: ContactInvitationRef,
+      description: 'Creates a single-use invitation for someone to connect with this wallet, and its short link.',
+      resolve: async (_root, _args, ctx) => {
+        const tenant = requireTenant(ctx);
+        const walletId = requireWallet(ctx);
+        const label = ctx.account?.displayName;
+        ctx.limiter.enforce('createInvitation', walletId);
+        const record = await tenant<{invi_msg_id: string; invitation: Record<string, unknown>; invitation_url: string}>(
+          'POST', '/out-of-band/create-invitation?auto_accept=true', {
+            handshake_protocols: ['https://didcomm.org/didexchange/1.1', 'https://didcomm.org/didexchange/1.0'],
+            ...label ? {my_label: label} : {}
+          });
+        const {record: link, url} = await ctx.shortLinks.create(walletId, record.invitation, record.invitation_url);
+        return {url, invitationUrl: record.invitation_url, invitationId: record.invi_msg_id, expiresAt: link.expiresAt};
       }
     }),
     removeConnection: t.field({

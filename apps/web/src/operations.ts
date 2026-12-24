@@ -72,6 +72,17 @@ export const ConnectionsQuery = graphql(`
       label
       state
       createdAt
+      invitationId
+    }
+  }
+`);
+
+export const CreateInvitationMutation = graphql(`
+  mutation CreateInvitation {
+    createInvitation {
+      url
+      invitationId
+      expiresAt
     }
   }
 `);
