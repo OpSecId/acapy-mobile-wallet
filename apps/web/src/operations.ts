@@ -6,6 +6,110 @@ export const MeQuery = graphql(`
       id
       displayName
       createdAt
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
+    }
+  }
+`);
+
+export const VerificationChannelsQuery = graphql(`
+  query VerificationChannels {
+    verificationChannels {
+      email
+      phone
+    }
+  }
+`);
+
+export const StartEmailVerificationMutation = graphql(`
+  mutation StartEmailVerification($email: String!) {
+    startEmailVerification(email: $email) {
+      sentTo
+      expiresAt
+    }
+  }
+`);
+
+export const StartPhoneVerificationMutation = graphql(`
+  mutation StartPhoneVerification($phone: String!) {
+    startPhoneVerification(phone: $phone) {
+      sentTo
+      expiresAt
+    }
+  }
+`);
+
+export const ConfirmEmailMutation = graphql(`
+  mutation ConfirmEmail($code: String!) {
+    confirmEmail(code: $code) {
+      id
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
+    }
+  }
+`);
+
+export const ConfirmPhoneMutation = graphql(`
+  mutation ConfirmPhone($code: String!) {
+    confirmPhone(code: $code) {
+      id
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
+    }
+  }
+`);
+
+export const RemoveEmailMutation = graphql(`
+  mutation RemoveEmail {
+    removeEmail {
+      id
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
+    }
+  }
+`);
+
+export const RemovePhoneMutation = graphql(`
+  mutation RemovePhone {
+    removePhone {
+      id
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
     }
   }
 `);

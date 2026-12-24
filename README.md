@@ -90,6 +90,31 @@ every client looks like the proxy. With the default, 0, the header is ignored,
 so clients cannot fake their address. The limits are counted in memory, per
 server process.
 
+## Verifying the account
+
+In Settings, the account holder can add an email address and a phone number.
+Each is confirmed with a 6-digit code that works for 10 minutes and allows 5
+wrong tries; a new code replaces the last. The account is verified once either
+is confirmed. Codes are stored only as an HMAC. A confirmed address or number
+belongs to one account; that it is taken is told only once its code is
+confirmed, so asking for a code does not reveal which addresses have wallets.
+Codes are rate limited: 5 an hour per account and 3 per address or number,
+and the server sends at most 100 text messages an hour.
+
+| Setting | Values |
+| --- | --- |
+| `MOBILE_WALLET_EMAIL_TRANSPORT` | `smtp`, or `log` (development); unset turns email off |
+| `MOBILE_WALLET_SMTP_URL` | such as `smtps://user:password@smtp.example.org` (secret) |
+| `MOBILE_WALLET_EMAIL_FROM` | such as `ACA-Py Mobile Wallet <no-reply@example.org>` |
+| `MOBILE_WALLET_SMS_PROVIDER` | `twilio`, or `log` (development); unset turns phone off |
+| `MOBILE_WALLET_TWILIO_ACCOUNT_SID` | the Twilio account SID |
+| `MOBILE_WALLET_TWILIO_AUTH_TOKEN` | the Twilio auth token (secret) |
+| `MOBILE_WALLET_TWILIO_FROM` | a sending number in E.164, or a Messaging Service SID (`MG...`) |
+
+The `log` transports write messages, codes included, to the server log, and
+are refused unless `MOBILE_WALLET_ORIGIN` is on localhost. Settings shows
+only the kinds the server can send.
+
 ## ACA-Py tenants and webhooks
 
 Registering an account creates an ACA-Py subwallet for it, in managed key mode

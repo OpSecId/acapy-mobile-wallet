@@ -2,7 +2,12 @@
 type Account {
   createdAt: DateTime!
   displayName: String!
+  email: VerifiedAddress
   id: ID!
+  phone: VerifiedAddress
+
+  """Whether the account has a verified email address or phone number."""
+  verified: Boolean!
 }
 
 type AccountRenamed {
@@ -154,6 +159,16 @@ type Mutation {
   clearWebhookLog: Boolean!
 
   """
+  Checks the code sent by startEmailVerification and saves the address. Five tries per code.
+  """
+  confirmEmail(code: String!): Account!
+
+  """
+  Checks the code sent by startPhoneVerification and saves the number. Five tries per code.
+  """
+  confirmPhone(code: String!): Account!
+
+  """
   Creates a single-use invitation for someone to connect with this wallet, and its short link.
   """
   createInvitation: ContactInvitation!
@@ -171,6 +186,12 @@ type Mutation {
 
   """Deletes a connection from this wallet."""
   removeConnection(id: ID!): Boolean!
+
+  """Takes the verified email address off the account."""
+  removeEmail: Account!
+
+  """Takes the verified phone number off the account."""
+  removePhone: Account!
 
   """
   Stops notifications to a browser. Returns false when this account has no such subscription.
@@ -190,6 +211,14 @@ type Mutation {
 
   """Ends this browser's session."""
   signOut: Boolean!
+
+  """Sends a code to an email address, to verify the account. Rate limited."""
+  startEmailVerification(email: String!): VerificationStarted!
+
+  """
+  Texts a code to a phone number in international form, to verify the account. Rate limited.
+  """
+  startPhoneVerification(phone: String!): VerificationStarted!
 
   """
   Changes what this wallet keeps about a connection. A value replaces, null or an empty string clears, and a field left out stays.
@@ -261,6 +290,9 @@ type Query {
   """
   registrationMode: RegistrationMode!
 
+  """What this server can send verification codes to."""
+  verificationChannels: VerificationChannels!
+
   """
   The signed-in wallet's recent webhook calls, newest first. Kept for 7 days, at most 500.
   """
@@ -295,6 +327,29 @@ enum RegistrationMode {
 type Subscription {
   """Events from the agent for the signed-in wallet, as they arrive."""
   walletEvents: WalletEvent!
+}
+
+"""What this server can send verification codes to."""
+type VerificationChannels {
+  email: Boolean!
+  phone: Boolean!
+}
+
+"""A code is on its way."""
+type VerificationStarted {
+  expiresAt: DateTime!
+
+  """The address or number, as the server reads it."""
+  sentTo: String!
+}
+
+"""
+An email address or phone number the account holder confirmed with a code.
+"""
+type VerifiedAddress {
+  """The email address in lowercase, or the phone number in E.164."""
+  value: String!
+  verifiedAt: DateTime!
 }
 
 """An event from the ACA-Py agent for the signed-in wallet."""

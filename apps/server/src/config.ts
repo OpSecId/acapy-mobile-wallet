@@ -1,6 +1,7 @@
 import {fileURLToPath} from 'node:url';
 import {REGISTRATION_MODES, type RegistrationMode} from './auth/AuthService';
 import {deriveVapidKeys, vapidSubject} from './push/vapid';
+import {verificationConfig} from './verification/config';
 
 const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));
 
@@ -74,6 +75,7 @@ export function loadConfig() {
       trustedProxies: trustedProxies()
     },
     shortLinks: {baseUrl: origin, ttlMs: shortLinkTtlMs()},
+    verification: verificationConfig(process.env, origin),
     // In development, scanned links may point at a wallet on this machine.
     links: {allowLocalhost: ['localhost', '127.0.0.1'].includes(new URL(origin).hostname)},
     log: {

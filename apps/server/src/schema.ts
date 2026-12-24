@@ -7,7 +7,7 @@ import {InvitationError} from './acapy/invitations';
 import {
   authError, type AuthService, type PasskeyUserDetails, type RegistrationMode, type ResolvedSession
 } from './auth/AuthService';
-import type {AccountRecord} from './auth/records';
+import type {AccountRecord, VerifiedAddress} from './auth/records';
 import type {EventBus, WalletEvent} from './events/bus';
 import type {Presence} from './events/presence';
 import type {ResponseCookies} from './http/cookies';
@@ -23,6 +23,8 @@ import {
   MAX_MESSAGE_LENGTH, type ConversationRecord, type MessageRecord, type MessageStore
 } from './messages/MessageStore';
 import {PushSubscriptionError, type PushService} from './push/PushService';
+import type {VerificationKind} from './verification/addresses';
+import type {VerificationService} from './verification/VerificationService';
 import type {TopicRegistration, WebhookDispatcher} from './webhooks/WebhookDispatcher';
 import type {WebhookLog, WebhookLogEntry, WebhookOutcome} from './webhooks/WebhookLog';
 
@@ -64,6 +66,7 @@ export interface Context {
   /** Opens links users scan or paste, keeping to public https addresses. */
   fetcher: PublicFetcher;
   contacts: ContactStore;
+  verification: VerificationService;
 }
 
 // Each request reads the wallet's contact details once, however many connections it shows.
@@ -108,14 +111,51 @@ builder.scalarType('JSON', {
   parseValue: value => value
 });
 
+const VerifiedAddressRef = builder.objectRef<VerifiedAddress>('VerifiedAddress').implement({
+  description: 'An email address or phone number the account holder confirmed with a code.',
+  fields: t => ({
+    value: t.exposeString('value', {description: 'The email address in lowercase, or the phone number in E.164.'}),
+    verifiedAt: t.expose('verifiedAt', {type: 'DateTime'})
+  })
+});
+
 const AccountRef = builder.objectRef<AccountRecord>('Account').implement({
   description: 'A wallet user.',
   fields: t => ({
     id: t.exposeID('id'),
     displayName: t.exposeString('displayName'),
-    createdAt: t.expose('createdAt', {type: 'DateTime'})
+    createdAt: t.expose('createdAt', {type: 'DateTime'}),
+    email: t.field({type: VerifiedAddressRef, nullable: true, resolve: account => account.email ?? null}),
+    phone: t.field({type: VerifiedAddressRef, nullable: true, resolve: account => account.phone ?? null}),
+    verified: t.boolean({
+      description: 'Whether the account has a verified email address or phone number.',
+      resolve: account => Boolean(account.email || account.phone)
+    })
   })
 });
+
+const VerificationChannelsRef = builder.objectRef<Record<VerificationKind, boolean>>('VerificationChannels').implement({
+  description: 'What this server can send verification codes to.',
+  fields: t => ({
+    email: t.exposeBoolean('email'),
+    phone: t.exposeBoolean('phone')
+  })
+});
+
+const VerificationStartedRef = builder.objectRef<{value: string; expiresAt: string}>('VerificationStarted').implement({
+  description: 'A code is on its way.',
+  fields: t => ({
+    sentTo: t.exposeString('value', {description: 'The address or number, as the server reads it.'}),
+    expiresAt: t.expose('expiresAt', {type: 'DateTime'})
+  })
+});
+
+function requireAccount(ctx: {account: AccountRecord | null}): AccountRecord {
+  if(!ctx.account) {
+    throw authError('Not signed in.');
+  }
+  return ctx.account;
+}
 
 const PasskeyUserDetailsRef = builder.objectRef<PasskeyUserDetails>('PasskeyUserDetails').implement({
   description: 'What the browser needs to rename the account\'s passkey (PublicKeyCredential.signalCurrentUserDetails).',
@@ -363,6 +403,11 @@ builder.queryType({
       description: 'The signed-in account, or null when signed out.',
       resolve: (_root, _args, {account}) => account
     }),
+    verificationChannels: t.field({
+      type: VerificationChannelsRef,
+      description: 'What this server can send verification codes to.',
+      resolve: (_root, _args, {verification}) => verification.channels
+    }),
     registrationMode: t.field({
       type: RegistrationModeRef,
       description: 'Who can create a wallet, so the sign-in screen offers the right actions.',
@@ -452,6 +497,40 @@ builder.mutationType({
         }
         return auth.renameAccount(account.id, displayName);
       }
+    }),
+    startEmailVerification: t.field({
+      type: VerificationStartedRef,
+      description: 'Sends a code to an email address, to verify the account. Rate limited.',
+      args: {email: t.arg.string({required: true})},
+      resolve: (_root, {email}, ctx) => ctx.verification.start(requireAccount(ctx), 'email', email)
+    }),
+    startPhoneVerification: t.field({
+      type: VerificationStartedRef,
+      description: 'Texts a code to a phone number in international form, to verify the account. Rate limited.',
+      args: {phone: t.arg.string({required: true})},
+      resolve: (_root, {phone}, ctx) => ctx.verification.start(requireAccount(ctx), 'phone', phone)
+    }),
+    confirmEmail: t.field({
+      type: AccountRef,
+      description: 'Checks the code sent by startEmailVerification and saves the address. Five tries per code.',
+      args: {code: t.arg.string({required: true})},
+      resolve: (_root, {code}, ctx) => ctx.verification.confirm(requireAccount(ctx).id, 'email', code)
+    }),
+    confirmPhone: t.field({
+      type: AccountRef,
+      description: 'Checks the code sent by startPhoneVerification and saves the number. Five tries per code.',
+      args: {code: t.arg.string({required: true})},
+      resolve: (_root, {code}, ctx) => ctx.verification.confirm(requireAccount(ctx).id, 'phone', code)
+    }),
+    removeEmail: t.field({
+      type: AccountRef,
+      description: 'Takes the verified email address off the account.',
+      resolve: (_root, _args, ctx) => ctx.verification.remove(requireAccount(ctx).id, 'email')
+    }),
+    removePhone: t.field({
+      type: AccountRef,
+      description: 'Takes the verified phone number off the account.',
+      resolve: (_root, _args, ctx) => ctx.verification.remove(requireAccount(ctx).id, 'phone')
     }),
     beginRegistration: t.field({
       type: 'JSON',
