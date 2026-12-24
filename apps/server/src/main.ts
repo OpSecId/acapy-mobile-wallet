@@ -26,7 +26,7 @@ const store = await openStore(config.store);
 const persistedDocuments = loadManifest(config.persistedDocumentsPath, logger);
 const {handler} = createApp({
   persistedDocuments, store, auth: config.auth, acapy: config.acapy, webhooks: config.webhooks, push: config.push,
-  secureCookies: config.secureCookies, logger
+  secureCookies: config.secureCookies, logger, registration: config.registration
 });
 
 createServer(handler).listen(config.port, config.host, () => {
@@ -34,6 +34,7 @@ createServer(handler).listen(config.port, config.host, () => {
     url: `http://${config.host}:${config.port}/graphql`,
     trustedDocuments: Object.keys(persistedDocuments).length,
     passkeyOrigin: config.auth.origin,
+    registration: config.registration.mode,
     agent: config.acapy.adminUrl
   }, 'ACA-Py Mobile Wallet server listening');
 });

@@ -1,7 +1,8 @@
 import {useQuery} from '@apollo/client/react';
 import {Button, Spinner} from '@acapy-mobile-wallet/ui';
-import {useEffect, useRef} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Home} from './Home';
+import {captureInvite} from './invite';
 import {MeQuery} from './operations';
 import {useAuth} from './useAuth';
 import {useOnline} from './useOnline';
@@ -11,6 +12,8 @@ export function App() {
   const me = useQuery(MeQuery);
   const auth = useAuth();
   const online = useOnline();
+  // Read once, so an invite link's hash is cleared whether or not someone is signed in.
+  const [invite, setInvite] = useState(captureInvite);
   const {refetch} = me;
   const unreachable = Boolean(me.error && !me.data);
 
@@ -48,5 +51,6 @@ export function App() {
       </main>
     );
   }
-  return me.data?.me ? <Home account={me.data.me} auth={auth} /> : <Welcome auth={auth} />;
+  return me.data?.me ? <Home account={me.data.me} auth={auth} /> :
+    <Welcome auth={auth} invite={invite} onInviteChange={setInvite} />;
 }

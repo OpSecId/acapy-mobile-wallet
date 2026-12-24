@@ -1,6 +1,7 @@
 /** A server in process with an in-memory store, and a client with a cookie jar. */
 import {createHash} from 'node:crypto';
-import {CSRF_HEADER, createApp} from '../../src/app';
+import {CSRF_HEADER, createApp, type AppOptions} from '../../src/app';
+import {DEFAULT_RATE_LIMITS, type RateLimitSettings} from '../../src/limits/RateLimiter';
 import type {Logger} from '../../src/log';
 import type {PushSender} from '../../src/push/PushService';
 import {deriveVapidKeys} from '../../src/push/vapid';
@@ -23,6 +24,10 @@ export interface SentPush {
   payload: unknown;
 }
 
+// High enough that tests not about rate limits never reach them.
+export const UNLIMITED: RateLimitSettings = Object.fromEntries(Object.entries(DEFAULT_RATE_LIMITS)
+  .map(([name, rule]) => [name, {...rule, limit: 10_000}])) as unknown as RateLimitSettings;
+
 export const sha256Hex = (text: string) => 'sha256:' + createHash('sha256').update(text).digest('hex');
 
 /**
@@ -30,13 +35,15 @@ export const sha256Hex = (text: string) => 'sha256:' + createHash('sha256').upda
  * by endpoint: a status of 400 or more fails it, as a real push service does.
  */
 export async function startServer(documents: string[], {
-  secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201, logger, webhookLog
+  secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201, logger, webhookLog, registration = {}
 }: {
   secureCookies?: boolean;
   sessionTtlMs?: number;
   pushStatus?: (endpoint: string) => number;
   logger?: Logger;
   webhookLog?: Partial<WebhookLogSettings>;
+  /** Rate limits not given are effectively off. */
+  registration?: AppOptions['registration'];
 } = {}) {
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   const manifest = Object.fromEntries(documents.map(doc => [sha256Hex(doc), doc]));
@@ -59,13 +66,22 @@ export async function startServer(documents: string[], {
     push: {...VAPID, subject: 'mailto:test@example.org', allowedHosts: [PUSH_HOST], send},
     secureCookies,
     logger,
-    webhookLog
+    webhookLog,
+    registration: {...registration, rateLimits: {...UNLIMITED, ...registration.rateLimits}}
   });
   return {app, store, acapy, pushes};
 }
 
-/** A browser-like client: keeps cookies, sends the CSRF header, calls by hash. */
-export function createClient(handler: (request: Request) => Promise<Response> | Response) {
+type Handler = (request: Request, context: {remoteAddress?: string}) => Promise<Response> | Response;
+
+/**
+ * A browser-like client: keeps cookies, sends the CSRF header, calls by hash.
+ * Its requests come from `remoteAddress`, plus `headers` on every request.
+ */
+export function createClient(handler: Handler, {remoteAddress = '192.0.2.1', headers = {}}: {
+  remoteAddress?: string;
+  headers?: Record<string, string>;
+} = {}) {
   const jar = new Map<string, string>();
   const setCookies: string[] = [];
 
@@ -73,12 +89,13 @@ export function createClient(handler: (request: Request) => Promise<Response> | 
     const response = await handler(new Request('http://localhost/graphql', {
       method: 'POST',
       headers: {
+        ...headers,
         'content-type': 'application/json',
         [CSRF_HEADER]: '1',
         cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ')
       },
       body: JSON.stringify({variables, extensions: {persistedQuery: {version: 1, sha256Hash: sha256Hex(doc)}}})
-    }));
+    }), {remoteAddress});
     for(const header of response.headers.getSetCookie()) {
       setCookies.push(header);
       const [pair] = header.split(';');
@@ -91,7 +108,7 @@ export function createClient(handler: (request: Request) => Promise<Response> | 
         jar.set(name, value);
       }
     }
-    return response.json() as Promise<{data?: Record<string, unknown> | null; errors?: Array<{message: string; extensions?: {code?: string}}>}>;
+    return response.json() as Promise<{data?: Record<string, unknown> | null; errors?: Array<{message: string; extensions?: {code?: string; retryAfterSeconds?: number}}>}>;
   }
 
   /** Opens a subscription over SSE, as the web app does. */
@@ -100,6 +117,7 @@ export function createClient(handler: (request: Request) => Promise<Response> | 
     const response = await handler(new Request('http://localhost/graphql', {
       method: 'POST',
       headers: {
+        ...headers,
         'content-type': 'application/json',
         accept: 'text/event-stream',
         [CSRF_HEADER]: '1',
@@ -107,10 +125,10 @@ export function createClient(handler: (request: Request) => Promise<Response> | 
       },
       body: JSON.stringify({variables, extensions: {persistedQuery: {version: 1, sha256Hash: sha256Hex(doc)}}}),
       signal: abort.signal
-    }));
+    }), {remoteAddress});
     const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = '';
-    type Payload = {data?: Record<string, unknown> | null; errors?: Array<{message: string; extensions?: {code?: string}}>};
+    type Payload = {data?: Record<string, unknown> | null; errors?: Array<{message: string; extensions?: {code?: string; retryAfterSeconds?: number}}>};
 
     /** The next `next` event's payload, or null when the stream ends. */
     async function next(): Promise<Payload | null> {

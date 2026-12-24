@@ -58,6 +58,36 @@ passkey offers to create a wallet in place.
 The server's Askar store (SQLite in development, Postgres by URI in production)
 is encrypted with `MOBILE_WALLET_STORE_KEY`. Losing that key loses the store.
 
+## Who can create a wallet
+
+Every new wallet is an ACA-Py subwallet, so a public server should not let
+anyone create them without limit. `MOBILE_WALLET_REGISTRATION` sets who can:
+
+- `open` (the default): anyone. Fine for local development and closed networks.
+- `invite`: people with an invite code. **Use this for public deployments.**
+- `closed`: no one. Existing users can still sign in.
+
+Create invites on the server with `pnpm invite`:
+
+    pnpm invite --uses 5 --expires 7d   # prints the code and an invite link
+    pnpm invite --list                  # live invites, without their codes
+    pnpm invite --revoke <id>
+
+A code looks like `K7QM-2HZD`. Only its hash is stored, so it is printed once,
+with a link (`https://wallet.example.org/#/invite/K7QM-2HZD`) that opens the
+app ready to create a wallet. Opening the app without a link asks for the code.
+A use is taken only when the wallet is created, not when the passkey prompt
+opens.
+
+Rate limits apply in every mode, per client address: 10 wallet creations
+started and 3 finished an hour, and 30 sign-ins started every 10 minutes. The
+whole server creates at most 100 wallets an hour. IPv6 clients count by their
+/64 network. Behind a reverse proxy, set `MOBILE_WALLET_TRUSTED_PROXIES` to the
+number of proxies that append to `X-Forwarded-For` (usually 1); otherwise
+every client looks like the proxy. With the default, 0, the header is ignored,
+so clients cannot fake their address. The limits are counted in memory, per
+server process.
+
 ## ACA-Py tenants and webhooks
 
 Registering an account creates an ACA-Py subwallet for it, in managed key mode

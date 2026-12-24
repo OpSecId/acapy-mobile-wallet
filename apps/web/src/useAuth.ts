@@ -16,8 +16,12 @@ import {stopPush} from './push';
 /**
  * How a sign-in or registration ended without success. `cancelled` covers
  * "no passkey found" too: browsers report both the same way, on purpose.
+ * `inviteInvalid`: the invite code is wrong, expired or used up.
  */
-export type AuthFailure = 'cancelled' | 'notRegistered' | 'error';
+export type AuthFailure = 'cancelled' | 'notRegistered' | 'inviteInvalid' | 'error';
+
+const hasCode = (error: unknown, code: string) =>
+  CombinedGraphQLErrors.is(error) && error.errors.some(e => e.extensions?.code === code);
 
 function classify(error: unknown): AuthFailure {
   if(error instanceof WebAuthnError && error.code === 'ERROR_CEREMONY_ABORTED') {
@@ -26,8 +30,11 @@ function classify(error: unknown): AuthFailure {
   if(error instanceof DOMException && error.name === 'NotAllowedError') {
     return 'cancelled'; // cancelled, timed out, or no passkey for this site
   }
-  if(CombinedGraphQLErrors.is(error) && error.errors.some(e => e.extensions?.code === 'PASSKEY_NOT_REGISTERED')) {
+  if(hasCode(error, 'PASSKEY_NOT_REGISTERED')) {
     return 'notRegistered';
+  }
+  if(hasCode(error, 'INVITE_INVALID')) {
+    return 'inviteInvalid';
   }
   return 'error';
 }
@@ -55,7 +62,8 @@ export function useAuth() {
   // In memory only: the "Name your wallet" card shows once, right after creating a wallet.
   const [justRegistered, setJustRegistered] = useState(false);
 
-  async function run(kind: NonNullable<typeof pending>, fn: () => Promise<void>) {
+  /** Runs one action. Resolves to how it failed, or null when it succeeded. */
+  async function run(kind: NonNullable<typeof pending>, fn: () => Promise<void>): Promise<AuthFailure | null> {
     setPending(kind);
     setError(null);
     setFailure(null);
@@ -67,6 +75,7 @@ export function useAuth() {
       setJustRegistered(kind === 'register');
       // Everything cached belonged to the previous session.
       await client.resetStore();
+      return null;
     } catch(e) {
       const reason = classify(e);
       if(kind !== 'signOut') {
@@ -76,6 +85,7 @@ export function useAuth() {
         clearDeviceHint(); // the hint said "signed in here before", and that passkey is gone
       }
       setError(describeError(e));
+      return reason;
     } finally {
       setPending(null);
     }
@@ -89,9 +99,12 @@ export function useAuth() {
     /** Whether a wallet was just created in this session, and the name prompt not yet answered. */
     justRegistered,
     dismissNamePrompt: () => setJustRegistered(false),
-    /** An empty name gets a generated one from the server, such as "Amber Falcon". */
-    register: (displayName = '') => run('register', async () => {
-      const begin = await beginRegistration({variables: {displayName}});
+    /**
+     * An empty name gets a generated one from the server, such as "Amber
+     * Falcon". `inviteCode` is needed when the server takes invites only.
+     */
+    register: (displayName = '', inviteCode?: string | null) => run('register', async () => {
+      const begin = await beginRegistration({variables: {displayName, inviteCode: inviteCode ?? null}});
       const optionsJSON = begin.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON;
       const response: RegistrationResponseJSON = await startRegistration({optionsJSON});
       await finishRegistration({variables: {response}});
