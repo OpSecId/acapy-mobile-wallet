@@ -3,11 +3,12 @@ import {ChevronRight} from 'lucide-react';
 import {AccountNameSetting} from './AccountNameSetting';
 import {InstallSetting} from './InstallApp';
 import {NotificationsSetting} from './NotificationsSetting';
+import {PasskeysSetting} from './PasskeysSetting';
 import {useDeveloperTools} from './useDeveloperTools';
 import {VerifyAccountSetting} from './VerifyAccountSetting';
 
 /**
- * The wallet's settings: its name, verifying the account, notifications,
+ * The wallet's settings: its name, passkeys, verifying the account, notifications,
  * installing the app, and developer tools under Advanced.
  */
 export function Settings({displayName}: {displayName: string}) {
@@ -16,6 +17,7 @@ export function Settings({displayName}: {displayName: string}) {
     <section aria-labelledby="settings-heading" className="flex flex-col gap-6">
       <h2 id="settings-heading" className="text-lg font-semibold text-fg">Settings</h2>
       <AccountNameSetting displayName={displayName} />
+      <PasskeysSetting />
       <VerifyAccountSetting />
       <NotificationsSetting />
       <InstallSetting />

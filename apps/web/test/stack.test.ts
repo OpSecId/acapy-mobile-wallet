@@ -20,7 +20,9 @@ import {
   BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConfirmEmailMutation, ConnectionsQuery,
   ConversationsQuery, CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation,
   MarkConversationReadMutation, MeQuery, MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation,
-  StartEmailVerificationMutation, UpdateContactMutation, VerificationChannelsQuery, WebhookLogQuery, WebhookTopicsQuery
+  StartEmailVerificationMutation, UpdateContactMutation, VerificationChannelsQuery, WebhookLogQuery, WebhookTopicsQuery,
+  BeginAddPasskeyMutation, BeginStepUpMutation, FinishAddPasskeyMutation, FinishStepUpMutation, PasskeysQuery,
+  RemovePasskeyMutation
 } from '../src/operations';
 import {toContacts} from '../src/contacts';
 
@@ -280,6 +282,33 @@ describe('verifying the account through Apollo Client', () => {
     expect((await client.query({query: MeQuery, fetchPolicy: 'cache-only'})).data!.me).toMatchObject({
       verified: true, email: {value: 'alex@example.org'}, phone: null
     });
+    await close();
+  });
+});
+
+describe('passkeys through Apollo Client', () => {
+  test('confirm, add a synced passkey, and remove the first, by trusted-document hash', async () => {
+    const {client, outbox, close} = await setup();
+    const phone = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: phone.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+    await client.mutate({mutation: StartEmailVerificationMutation, variables: {email: 'alex@example.org'}});
+    await client.mutate({mutation: ConfirmEmailMutation, variables: {code: outbox.at(-1)!.text.match(/\d{6}/)![0]}});
+
+    const beginStepUp = await client.mutate({mutation: BeginStepUpMutation});
+    await client.mutate({mutation: FinishStepUpMutation,
+      variables: {response: phone.authenticate(beginStepUp.data!.beginStepUp as PublicKeyCredentialRequestOptionsJSON)}});
+    const laptop = new SoftAuthenticator(ORIGIN, 'localhost', {synced: true});
+    const beginAdd = await client.mutate({mutation: BeginAddPasskeyMutation, variables: {name: 'Laptop'}});
+    const added = await client.mutate({mutation: FinishAddPasskeyMutation,
+      variables: {response: laptop.register(beginAdd.data!.beginAddPasskey as PublicKeyCredentialCreationOptionsJSON)}});
+    expect(added.data!.finishAddPasskey).toMatchObject({name: 'Laptop', synced: true});
+
+    const listed = await client.query({query: PasskeysQuery, fetchPolicy: 'network-only'});
+    expect(listed.data!.passkeys.map(p => p.name)).toEqual(['Passkey 1', 'Laptop']);
+    const removed = await client.mutate({mutation: RemovePasskeyMutation, variables: {id: listed.data!.passkeys[0]!.id}});
+    expect(removed.data!.removePasskey.passkeys.map(p => p.name)).toEqual(['Laptop']);
     await close();
   });
 });

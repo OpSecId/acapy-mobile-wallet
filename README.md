@@ -90,6 +90,22 @@ every client looks like the proxy. With the default, 0, the header is ignored,
 so clients cannot fake their address. The limits are counted in memory, per
 server process.
 
+## Passkeys
+
+Settings lists the account's passkeys: name, when added and last used, and
+whether the passkey manager syncs it ("Synced") or it lives on this device
+only. A verified account can add passkeys and remove any but the last. Each
+change first needs a confirmation with one of the account's passkeys, which
+counts for 5 minutes in that session only, so a stolen session cookie cannot
+add a passkey. New passkeys share the account's user handle, and an
+authenticator that already holds one is excluded. After a removal, the app
+tells the passkey manager which passkeys still work (WebAuthn Signal API).
+
+When no passkey is synced, Home and Settings warn that losing the device
+loses the wallet, and point to adding a passkey on another device: sign in
+there, using the existing passkey through the browser's other-device option,
+and add one from that device.
+
 ## Verifying the account
 
 In Settings, the account holder can add an email address and a phone number.

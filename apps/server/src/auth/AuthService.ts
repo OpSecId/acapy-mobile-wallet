@@ -62,6 +62,19 @@ const now = () => new Date().toISOString();
 
 const MAX_NAME_LENGTH = 64;
 
+/** How long a confirmation with a passkey lets the user change their passkeys. */
+export const STEP_UP_TTL_MS = 5 * 60 * 1000;
+
+const FIRST_PASSKEY_NAME = 'Passkey 1';
+
+function checkPasskeyName(name: string | null | undefined): string {
+  const trimmed = (name ?? '').replace(/\s+/g, ' ').trim();
+  if([...trimmed].length > MAX_NAME_LENGTH) {
+    throw authError(`A passkey name can be at most ${MAX_NAME_LENGTH} characters.`, 'BAD_USER_INPUT');
+  }
+  return trimmed;
+}
+
 function checkName(displayName: string): string {
   const name = displayName.trim();
   if(name.length > MAX_NAME_LENGTH) {
@@ -159,6 +172,7 @@ export class AuthService {
       transports: info.credential.transports,
       deviceType: info.credentialDeviceType,
       backedUp: info.credentialBackedUp,
+      name: FIRST_PASSKEY_NAME,
       createdAt: account.createdAt
     };
     // In invite mode, the invite must still be live; its use is taken below,
@@ -201,60 +215,144 @@ export class AuthService {
   async finishSignIn(ceremonyToken: string | undefined, response: AuthenticationResponseJSON):
     Promise<StartedSession> {
     const ceremony = await this.takeCeremony(ceremonyToken, 'authentication');
-    const failed = () => authError('The passkey could not be verified.');
-    const found = await withSession(this.store, async session => {
-      const passkeyEntry = await session.fetch({category: CATEGORY.passkey, name: response.id, isJson: true});
-      if(!passkeyEntry) {
-        return undefined;
-      }
-      const passkey = passkeyEntry.value as unknown as PasskeyRecord;
-      const accountEntry = await session.fetch({category: CATEGORY.account, name: passkey.accountId, isJson: true});
-      return accountEntry ? {passkey, account: accountEntry.value as unknown as AccountRecord} : undefined;
-    });
-    if(!found) {
-      // Deleted, or made for another wallet on this site: the user may want a new wallet.
-      throw authError('This passkey isn\'t registered with this wallet.', 'PASSKEY_NOT_REGISTERED');
-    }
-    const {passkey, account} = found;
-    // The passkey must belong to the user handle the authenticator reports.
-    if(response.response.userHandle && response.response.userHandle !== account.webauthnUserId) {
-      throw failed();
-    }
-    let verification;
-    try {
-      verification = await verifyAuthenticationResponse({
-        response,
-        expectedChallenge: ceremony.challenge,
-        expectedOrigin: this.settings.origin,
-        expectedRPID: this.settings.rpId,
-        requireUserVerification: true,
-        credential: {
-          id: passkey.credentialId,
-          publicKey: Buffer.from(passkey.publicKey, 'base64url'),
-          counter: passkey.counter,
-          transports: passkey.transports
-        }
-      });
-    } catch {
-      throw failed();
-    }
-    if(!verification.verified) {
-      throw failed();
-    }
-    const updated: PasskeyRecord = {
-      ...passkey,
-      counter: verification.authenticationInfo.newCounter,
-      backedUp: verification.authenticationInfo.credentialBackedUp,
-      lastUsedAt: now()
-    };
-    await withSession(this.store, session => session.replace({
-      category: CATEGORY.passkey, name: passkey.credentialId, value: {...updated}, tags: {accountId: account.id}
-    }));
+    const {account} = await this.verifyAssertion(ceremony.challenge, response);
     const tenant = await this.tenants.forAccount(account.id);
     if(!tenant) {
       throw authError('This account has no wallet.', 'INTERNAL_SERVER_ERROR');
     }
     return {token: await this.createSession(account.id, await this.tenants.newToken(tenant)), account};
+  }
+
+  /** The account's passkeys, oldest first. */
+  async passkeys(accountId: string): Promise<PasskeyRecord[]> {
+    const entries = await withSession(this.store, session => session.fetchAll({
+      category: CATEGORY.passkey, tagFilter: {accountId}, isJson: true
+    }));
+    return entries.map(entry => entry.value as unknown as PasskeyRecord)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /**
+   * Starts confirming with one of the account's own passkeys, which changes
+   * to its passkeys need: a stolen session cookie alone cannot add one.
+   */
+  async beginStepUp(account: AccountRecord):
+    Promise<{options: PublicKeyCredentialRequestOptionsJSON; ceremonyToken: string}> {
+    const passkeys = await this.passkeys(account.id);
+    const options = await generateAuthenticationOptions({
+      rpID: this.settings.rpId, userVerification: 'required',
+      allowCredentials: passkeys.map(p => ({id: p.credentialId, transports: p.transports}))
+    });
+    const ceremonyToken = await this.saveCeremony({kind: 'stepUp', challenge: options.challenge, accountId: account.id});
+    return {options, ceremonyToken};
+  }
+
+  /** Verifies the confirmation and records it in the session. Returns until when it counts. */
+  async finishStepUp(sessionToken: string | undefined, account: AccountRecord, ceremonyToken: string | undefined,
+    response: AuthenticationResponseJSON): Promise<string> {
+    const ceremony = await this.takeCeremony(ceremonyToken, 'stepUp');
+    if(ceremony.accountId !== account.id) {
+      throw authError('This confirmation was started by another account.', 'CEREMONY_EXPIRED');
+    }
+    const confirmed = await this.verifyAssertion(ceremony.challenge, response);
+    if(confirmed.account.id !== account.id) {
+      throw authError('Use a passkey of this wallet.', 'BAD_USER_INPUT');
+    }
+    const at = now();
+    await this.updateSession(sessionToken, record => ({...record, steppedUpAt: at}));
+    return new Date(Date.parse(at) + STEP_UP_TTL_MS).toISOString();
+  }
+
+  /** Starts adding a passkey to a verified account, after a recent confirmation. */
+  async beginAddPasskey(sessionToken: string | undefined, account: AccountRecord, name?: string | null):
+    Promise<{options: PublicKeyCredentialCreationOptionsJSON; ceremonyToken: string}> {
+    await this.checkCanChangePasskeys(sessionToken, account);
+    const passkeys = await this.passkeys(account.id);
+    const passkeyName = checkPasskeyName(name) || `Passkey ${passkeys.length + 1}`;
+    const options = await generateRegistrationOptions({
+      rpName: this.settings.rpName,
+      rpID: this.settings.rpId,
+      userName: account.displayName,
+      userDisplayName: account.displayName,
+      // The account's user handle: passkey managers group the new passkey with the others.
+      userID: Buffer.from(account.webauthnUserId, 'base64url'),
+      attestationType: 'none',
+      authenticatorSelection: {residentKey: 'required', userVerification: 'required'},
+      // An authenticator that already holds one of the account's passkeys says so instead of adding another.
+      excludeCredentials: passkeys.map(p => ({id: p.credentialId, transports: p.transports}))
+    });
+    const ceremonyToken = await this.saveCeremony({
+      kind: 'addPasskey', challenge: options.challenge, accountId: account.id, name: passkeyName
+    });
+    return {options, ceremonyToken};
+  }
+
+  /** Verifies and saves the new passkey. */
+  async finishAddPasskey(sessionToken: string | undefined, account: AccountRecord, ceremonyToken: string | undefined,
+    response: RegistrationResponseJSON): Promise<PasskeyRecord> {
+    const ceremony = await this.takeCeremony(ceremonyToken, 'addPasskey');
+    if(ceremony.accountId !== account.id) {
+      throw authError('This passkey was started by another account.', 'CEREMONY_EXPIRED');
+    }
+    await this.checkCanChangePasskeys(sessionToken, account);
+    let verification;
+    try {
+      verification = await verifyRegistrationResponse({
+        response,
+        expectedChallenge: ceremony.challenge,
+        expectedOrigin: this.settings.origin,
+        expectedRPID: this.settings.rpId,
+        requireUserVerification: true
+      });
+    } catch {
+      throw authError('The passkey could not be verified.');
+    }
+    if(!verification.verified) {
+      throw authError('The passkey could not be verified.');
+    }
+    const info = verification.registrationInfo;
+    const passkey: PasskeyRecord = {
+      credentialId: info.credential.id,
+      accountId: account.id,
+      name: ceremony.name,
+      publicKey: Buffer.from(info.credential.publicKey).toString('base64url'),
+      counter: info.credential.counter,
+      transports: info.credential.transports,
+      deviceType: info.credentialDeviceType,
+      backedUp: info.credentialBackedUp,
+      createdAt: now()
+    };
+    await inTransaction(this.store, async session => {
+      if(await session.fetch({category: CATEGORY.passkey, name: passkey.credentialId})) {
+        throw authError('This passkey is already registered.', 'BAD_USER_INPUT');
+      }
+      await session.insert({
+        category: CATEGORY.passkey, name: passkey.credentialId, value: {...passkey}, tags: {accountId: account.id}
+      });
+    });
+    return passkey;
+  }
+
+  /** Removes one of the account's passkeys, never the last. Returns the ones left. */
+  async removePasskey(sessionToken: string | undefined, account: AccountRecord, credentialId: string):
+    Promise<PasskeyRecord[]> {
+    await this.checkCanChangePasskeys(sessionToken, account);
+    await inTransaction(this.store, async session => {
+      const entries = await session.fetchAll({category: CATEGORY.passkey, tagFilter: {accountId: account.id}});
+      if(!entries.some(entry => entry.name === credentialId)) {
+        throw new GraphQLError('No such passkey.', {extensions: {code: 'NOT_FOUND'}});
+      }
+      if(entries.length === 1) {
+        throw authError('This is your only passkey: add another before removing it.', 'BAD_USER_INPUT');
+      }
+      await session.remove({category: CATEGORY.passkey, name: credentialId});
+    });
+    return this.passkeys(account.id);
+  }
+
+  /** What the browser needs to tell its passkey manager which passkeys still work (Signal API). */
+  passkeySignal(account: AccountRecord): {rpId: string; userId: string} {
+    return {rpId: this.settings.rpId, userId: account.webauthnUserId};
   }
 
   /**
@@ -345,6 +443,97 @@ export class AuthService {
       if(await session.fetch({category: CATEGORY.session, name})) {
         await session.remove({category: CATEGORY.session, name});
       }
+    });
+  }
+
+  /**
+   * Checks a sign-in or step-up answer: the passkey exists, belongs to the
+   * user handle reported, and signed the challenge. Saves its new counter.
+   */
+  private async verifyAssertion(challenge: string, response: AuthenticationResponseJSON):
+    Promise<{passkey: PasskeyRecord; account: AccountRecord}> {
+    const failed = () => authError('The passkey could not be verified.');
+    const found = await withSession(this.store, async session => {
+      const passkeyEntry = await session.fetch({category: CATEGORY.passkey, name: response.id, isJson: true});
+      if(!passkeyEntry) {
+        return undefined;
+      }
+      const passkey = passkeyEntry.value as unknown as PasskeyRecord;
+      const accountEntry = await session.fetch({category: CATEGORY.account, name: passkey.accountId, isJson: true});
+      return accountEntry ? {passkey, account: accountEntry.value as unknown as AccountRecord} : undefined;
+    });
+    if(!found) {
+      // Deleted, or made for another wallet on this site: the user may want a new wallet.
+      throw authError('This passkey isn\'t registered with this wallet.', 'PASSKEY_NOT_REGISTERED');
+    }
+    const {passkey, account} = found;
+    // The passkey must belong to the user handle the authenticator reports.
+    if(response.response.userHandle && response.response.userHandle !== account.webauthnUserId) {
+      throw failed();
+    }
+    let verification;
+    try {
+      verification = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: challenge,
+        expectedOrigin: this.settings.origin,
+        expectedRPID: this.settings.rpId,
+        requireUserVerification: true,
+        credential: {
+          id: passkey.credentialId,
+          publicKey: Buffer.from(passkey.publicKey, 'base64url'),
+          counter: passkey.counter,
+          transports: passkey.transports
+        }
+      });
+    } catch {
+      throw failed();
+    }
+    if(!verification.verified) {
+      throw failed();
+    }
+    const updated: PasskeyRecord = {
+      ...passkey,
+      counter: verification.authenticationInfo.newCounter,
+      backedUp: verification.authenticationInfo.credentialBackedUp,
+      lastUsedAt: now()
+    };
+    await withSession(this.store, session => session.replace({
+      category: CATEGORY.passkey, name: passkey.credentialId, value: {...updated}, tags: {accountId: account.id}
+    }));
+    return {passkey: updated, account};
+  }
+
+  /** Changing passkeys needs a verified account and a confirmation in the last few minutes. */
+  private async checkCanChangePasskeys(sessionToken: string | undefined, account: AccountRecord): Promise<void> {
+    if(!account.email && !account.phone) {
+      throw authError('Verify your account with an email address or phone number first.', 'NOT_VERIFIED');
+    }
+    const session = sessionToken ? await withSession(this.store, async s => {
+      const entry = await s.fetch({category: CATEGORY.session, name: tokenId(sessionToken), isJson: true});
+      return entry?.value as unknown as SessionRecord | undefined;
+    }) : undefined;
+    const at = session?.steppedUpAt ? Date.parse(session.steppedUpAt) : 0;
+    if(Date.now() - at > STEP_UP_TTL_MS) {
+      throw authError('Confirm with your passkey to continue.', 'STEP_UP_REQUIRED');
+    }
+  }
+
+  private async updateSession(token: string | undefined, change: (record: SessionRecord) => SessionRecord):
+    Promise<void> {
+    if(!token) {
+      throw authError('Not signed in.');
+    }
+    await inTransaction(this.store, async session => {
+      const name = tokenId(token);
+      const entry = await session.fetch({category: CATEGORY.session, name, forUpdate: true, isJson: true});
+      if(!entry) {
+        throw authError('Not signed in.');
+      }
+      await session.replace({
+        category: CATEGORY.session, name, value: {...change(entry.value as unknown as SessionRecord)},
+        expiryMs: this.settings.sessionTtlMs
+      });
     });
   }
 

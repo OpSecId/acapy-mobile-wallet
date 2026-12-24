@@ -7,7 +7,7 @@ import {InvitationError} from './acapy/invitations';
 import {
   authError, type AuthService, type PasskeyUserDetails, type RegistrationMode, type ResolvedSession
 } from './auth/AuthService';
-import type {AccountRecord, VerifiedAddress} from './auth/records';
+import type {AccountRecord, PasskeyRecord, VerifiedAddress} from './auth/records';
 import type {EventBus, WalletEvent} from './events/bus';
 import type {Presence} from './events/presence';
 import type {ResponseCookies} from './http/cookies';
@@ -149,6 +149,36 @@ const VerificationStartedRef = builder.objectRef<{value: string; expiresAt: stri
     expiresAt: t.expose('expiresAt', {type: 'DateTime'})
   })
 });
+
+const PasskeyRef = builder.objectRef<PasskeyRecord>('Passkey').implement({
+  description: 'A passkey that signs in to this account.',
+  fields: t => ({
+    id: t.exposeID('credentialId', {description: 'The credential ID, base64url.'}),
+    name: t.string({resolve: passkey => passkey.name ?? 'Passkey 1'}),
+    createdAt: t.expose('createdAt', {type: 'DateTime'}),
+    lastUsedAt: t.expose('lastUsedAt', {type: 'DateTime', nullable: true}),
+    synced: t.boolean({
+      description: 'Whether its passkey manager backs it up, such as to the user\'s cloud account. ' +
+        'One that is not lives on one device only.',
+      resolve: passkey => passkey.backedUp
+    })
+  })
+});
+
+const PasskeysChangedRef = builder.objectRef<{passkeys: PasskeyRecord[]; rpId: string; userId: string}>('PasskeysChanged')
+  .implement({
+    description: 'The account\'s passkeys after a change, and what the browser needs to tell its passkey manager ' +
+      '(PublicKeyCredential.signalAllAcceptedCredentials).',
+    fields: t => ({
+      passkeys: t.field({type: [PasskeyRef], resolve: result => result.passkeys}),
+      rpId: t.exposeString('rpId'),
+      userId: t.exposeString('userId', {description: 'The WebAuthn user handle, base64url.'})
+    })
+  });
+
+function clearCeremony(ctx: Context): void {
+  ctx.cookies.clear(ctx.cookieSettings.ceremonyName, {secure: ctx.cookieSettings.secure});
+}
 
 function requireAccount(ctx: {account: AccountRecord | null}): AccountRecord {
   if(!ctx.account) {
@@ -403,6 +433,11 @@ builder.queryType({
       description: 'The signed-in account, or null when signed out.',
       resolve: (_root, _args, {account}) => account
     }),
+    passkeys: t.field({
+      type: [PasskeyRef],
+      description: 'The signed-in account\'s passkeys, oldest first.',
+      resolve: (_root, _args, ctx) => ctx.auth.passkeys(requireAccount(ctx).id)
+    }),
     verificationChannels: t.field({
       type: VerificationChannelsRef,
       description: 'What this server can send verification codes to.',
@@ -496,6 +531,61 @@ builder.mutationType({
           throw authError('Not signed in.');
         }
         return auth.renameAccount(account.id, displayName);
+      }
+    }),
+    beginStepUp: t.field({
+      type: 'JSON',
+      description: 'Starts confirming with one of this account\'s passkeys, which adding or removing passkeys ' +
+        'needs. Returns WebAuthn request options.',
+      resolve: async (_root, _args, ctx) => {
+        const account = requireAccount(ctx);
+        ctx.limiter.enforce('beginSignIn', ctx.clientAddress);
+        const {options, ceremonyToken} = await ctx.auth.beginStepUp(account);
+        startCeremony(ctx, ceremonyToken);
+        return options;
+      }
+    }),
+    finishStepUp: t.field({
+      type: 'DateTime',
+      description: 'Verifies the confirmation. Returns until when passkeys can be changed without another.',
+      args: {response: t.arg({type: 'JSON', required: true})},
+      resolve: async (_root, {response}, ctx) => {
+        const until = await ctx.auth.finishStepUp(ctx.sessionToken, requireAccount(ctx), ctx.ceremonyToken,
+          credentialResponse<AuthenticationResponseJSON>(response));
+        clearCeremony(ctx);
+        return until;
+      }
+    }),
+    beginAddPasskey: t.field({
+      type: 'JSON',
+      description: 'Starts adding a passkey. Needs a verified account (NOT_VERIFIED) and a confirmation in the ' +
+        'last 5 minutes (STEP_UP_REQUIRED). Returns WebAuthn creation options.',
+      args: {name: t.arg.string({description: 'Such as "Work laptop". Defaults to "Passkey 2" and so on.'})},
+      resolve: async (_root, {name}, ctx) => {
+        const {options, ceremonyToken} = await ctx.auth.beginAddPasskey(ctx.sessionToken, requireAccount(ctx), name);
+        startCeremony(ctx, ceremonyToken);
+        return options;
+      }
+    }),
+    finishAddPasskey: t.field({
+      type: PasskeyRef,
+      description: 'Verifies and saves the new passkey.',
+      args: {response: t.arg({type: 'JSON', required: true})},
+      resolve: async (_root, {response}, ctx) => {
+        const passkey = await ctx.auth.finishAddPasskey(ctx.sessionToken, requireAccount(ctx), ctx.ceremonyToken,
+          credentialResponse<RegistrationResponseJSON>(response));
+        clearCeremony(ctx);
+        return passkey;
+      }
+    }),
+    removePasskey: t.field({
+      type: PasskeysChangedRef,
+      description: 'Removes one of this account\'s passkeys, never the last. Needs what beginAddPasskey needs.',
+      args: {id: t.arg.id({required: true})},
+      resolve: async (_root, {id}, ctx) => {
+        const account = requireAccount(ctx);
+        const passkeys = await ctx.auth.removePasskey(ctx.sessionToken, account, String(id));
+        return {passkeys, ...ctx.auth.passkeySignal(account)};
       }
     }),
     startEmailVerification: t.field({

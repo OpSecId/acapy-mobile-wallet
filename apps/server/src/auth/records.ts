@@ -38,6 +38,8 @@ export interface AccountRecord {
 export interface PasskeyRecord {
   credentialId: string;
   accountId: string;
+  /** What the user calls it, such as "Work laptop". Missing on passkeys from before names. */
+  name?: string;
   /** COSE public key, base64url. */
   publicKey: string;
   counter: number;
@@ -55,6 +57,8 @@ export interface SessionRecord {
   lastSeenAt: string;
   /** The tenant's ACA-Py bearer token. Never sent to the browser. */
   tenantToken: string;
+  /** When the user last confirmed with a passkey in this session, for changes to their passkeys. */
+  steppedUpAt?: string;
 }
 
 /** An account's ACA-Py subwallet. Entry name: the account ID. Tag: walletId. */
@@ -108,4 +112,16 @@ export type CeremonyRecord =
   | {
     kind: 'authentication';
     challenge: string;
+  }
+  | {
+    /** Confirming with an existing passkey before changing the account's passkeys. */
+    kind: 'stepUp';
+    challenge: string;
+    accountId: string;
+  }
+  | {
+    kind: 'addPasskey';
+    challenge: string;
+    accountId: string;
+    name: string;
   };

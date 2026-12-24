@@ -347,3 +347,61 @@ export const MarkConversationReadMutation = graphql(`
     markConversationRead(connectionId: $connectionId)
   }
 `);
+
+export const PasskeysQuery = graphql(`
+  query Passkeys {
+    passkeys {
+      id
+      name
+      createdAt
+      lastUsedAt
+      synced
+    }
+  }
+`);
+
+export const BeginStepUpMutation = graphql(`
+  mutation BeginStepUp {
+    beginStepUp
+  }
+`);
+
+export const FinishStepUpMutation = graphql(`
+  mutation FinishStepUp($response: JSON!) {
+    finishStepUp(response: $response)
+  }
+`);
+
+export const BeginAddPasskeyMutation = graphql(`
+  mutation BeginAddPasskey($name: String) {
+    beginAddPasskey(name: $name)
+  }
+`);
+
+export const FinishAddPasskeyMutation = graphql(`
+  mutation FinishAddPasskey($response: JSON!) {
+    finishAddPasskey(response: $response) {
+      id
+      name
+      createdAt
+      lastUsedAt
+      synced
+    }
+  }
+`);
+
+export const RemovePasskeyMutation = graphql(`
+  mutation RemovePasskey($id: ID!) {
+    removePasskey(id: $id) {
+      passkeys {
+        id
+        name
+        createdAt
+        lastUsedAt
+        synced
+      }
+      rpId
+      userId
+    }
+  }
+`);
