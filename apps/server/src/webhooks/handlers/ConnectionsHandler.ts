@@ -34,6 +34,7 @@ export class ConnectionsHandler extends WebhookHandler {
         }
         this.deps.sender.forget(event.walletId, event.recordId);
         await this.deps.messages.removeConnection(event.walletId, event.recordId);
+        await this.deps.contacts.remove(event.walletId, event.recordId);
         return {outcome: 'handled', summary: `Connection ${name ? `to ${name} ` : ''}deleted`};
       }
       default:

@@ -11,6 +11,9 @@ import type {AccountRecord} from './auth/records';
 import type {EventBus, WalletEvent} from './events/bus';
 import type {Presence} from './events/presence';
 import type {ResponseCookies} from './http/cookies';
+import {
+  ContactError, MAX_NICKNAME_LENGTH, MAX_NOTES_LENGTH, type ContactRecord, type ContactStore
+} from './contacts/ContactStore';
 import type {PublicFetcher} from './invitations/publicFetch';
 import {resolveInvitation} from './invitations/resolveInvitation';
 import type {ShortLinks} from './invitations/ShortLinks';
@@ -60,6 +63,22 @@ export interface Context {
   shortLinks: ShortLinks;
   /** Opens links users scan or paste, keeping to public https addresses. */
   fetcher: PublicFetcher;
+  contacts: ContactStore;
+}
+
+// Each request reads the wallet's contact details once, however many connections it shows.
+const contactDetails = new WeakMap<Context, Promise<Map<string, ContactRecord>>>();
+
+function contactOf(ctx: Context, connectionId: string): Promise<ContactRecord | undefined> {
+  if(!ctx.session) {
+    return Promise.resolve(undefined);
+  }
+  let details = contactDetails.get(ctx);
+  if(!details) {
+    details = ctx.contacts.list(ctx.session.tenant.walletId);
+    contactDetails.set(ctx, details);
+  }
+  return details.then(map => map.get(connectionId));
 }
 
 const builder = new SchemaBuilder<{
@@ -153,6 +172,16 @@ const ConnectionRef = builder.objectRef<Connection>('Connection').implement({
     createdAt: t.expose('createdAt', {type: 'DateTime', nullable: true}),
     invitationId: t.exposeID('invitationId', {
       nullable: true, description: 'The out-of-band invitation it came from, such as one from createInvitation.'
+    }),
+    nickname: t.string({
+      nullable: true,
+      description: 'What the user calls them, in place of their label. Only this wallet sees it.',
+      resolve: async (connection, _args, ctx) => (await contactOf(ctx, connection.id))?.nickname ?? null
+    }),
+    notes: t.string({
+      nullable: true,
+      description: 'The user\'s notes about them. Only this wallet sees them.',
+      resolve: async (connection, _args, ctx) => (await contactOf(ctx, connection.id))?.notes ?? null
     })
   })
 });
@@ -523,6 +552,35 @@ builder.mutationType({
         return {url, invitationUrl: record.invitation_url, invitationId: record.invi_msg_id, expiresAt: link.expiresAt};
       }
     }),
+    updateContact: t.field({
+      type: ConnectionRef,
+      description: 'Changes what this wallet keeps about a connection. ' +
+        'A value replaces, null or an empty string clears, and a field left out stays.',
+      args: {
+        connectionId: t.arg.id({required: true}),
+        nickname: t.arg.string({description: `At most ${MAX_NICKNAME_LENGTH} characters, on one line.`}),
+        notes: t.arg.string({description: `At most ${MAX_NOTES_LENGTH} characters.`})
+      },
+      resolve: async (_root, {connectionId, nickname, notes}, ctx) => {
+        const walletId = requireWallet(ctx);
+        let record: ConnRecord;
+        try {
+          record = await requireTenant(ctx)<ConnRecord>('GET', connectionPath(String(connectionId)));
+        } catch(error) {
+          throw isNotFound(error) ? notFound() : error;
+        }
+        try {
+          await ctx.contacts.update(walletId, String(connectionId), {nickname, notes});
+        } catch(error) {
+          if(error instanceof ContactError) {
+            throw new GraphQLError(error.message, {extensions: {code: 'BAD_USER_INPUT'}});
+          }
+          throw error;
+        }
+        contactDetails.delete(ctx);
+        return toConnection(record);
+      }
+    }),
     removeConnection: t.field({
       type: 'Boolean',
       description: 'Deletes a connection from this wallet.',
@@ -536,6 +594,7 @@ builder.mutationType({
         const walletId = requireWallet(ctx);
         ctx.sender.forget(walletId, String(id));
         await ctx.messages.removeConnection(walletId, String(id));
+        await ctx.contacts.remove(walletId, String(id));
         return true;
       }
     }),

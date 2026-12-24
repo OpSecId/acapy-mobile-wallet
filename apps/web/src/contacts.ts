@@ -14,8 +14,14 @@ type Conversation = ConversationsResult['conversations'][number];
 export interface Contact {
   /** The connection ID. */
   id: string;
-  /** What to call them: their label, or a placeholder. */
+  /** What to call them: the user's nickname for them, their label, or a placeholder. */
   name: string;
+  /** The name they gave, when they gave one. */
+  theirName: string | null;
+  /** What the user calls them. Only this wallet sees it. */
+  nickname: string | null;
+  /** The user's notes about them. Only this wallet sees them. */
+  notes: string | null;
   state: Connection['state'];
   addedAt: string | null;
   /** The out-of-band invitation the connection came from, such as this wallet's code. */
@@ -42,7 +48,10 @@ export function toContacts(connections: readonly Connection[], conversations: re
     const conversation = byConnection.get(connection.id);
     return {
       id: connection.id,
-      name: contactName(connection),
+      name: connection.nickname || contactName(connection),
+      theirName: connection.label?.trim() || null,
+      nickname: connection.nickname ?? null,
+      notes: connection.notes ?? null,
       state: connection.state,
       addedAt: connection.createdAt ?? null,
       invitationId: connection.invitationId ?? null,

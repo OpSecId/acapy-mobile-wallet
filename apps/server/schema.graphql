@@ -24,6 +24,14 @@ type Connection {
 
   """The name the other party gave."""
   label: String
+
+  """
+  What the user calls them, in place of their label. Only this wallet sees it.
+  """
+  nickname: String
+
+  """The user's notes about them. Only this wallet sees them."""
+  notes: String
   state: ConnectionState!
 }
 
@@ -182,6 +190,19 @@ type Mutation {
 
   """Ends this browser's session."""
   signOut: Boolean!
+
+  """
+  Changes what this wallet keeps about a connection. A value replaces, null or an empty string clears, and a field left out stays.
+  """
+  updateContact(
+    connectionId: ID!
+
+    """At most 80 characters, on one line."""
+    nickname: String
+
+    """At most 1000 characters."""
+    notes: String
+  ): Connection!
 }
 
 """

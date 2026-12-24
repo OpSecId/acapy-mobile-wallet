@@ -1,4 +1,5 @@
 import type {TenantCall, TenantService} from '../acapy/TenantService';
+import type {ContactStore} from '../contacts/ContactStore';
 import type {Logger} from '../log';
 import type {MessageSender} from '../messages/MessageSender';
 import type {MessageStore} from '../messages/MessageStore';
@@ -31,6 +32,7 @@ export interface HandlerDeps {
   logger: Logger;
   messages: MessageStore;
   sender: MessageSender;
+  contacts: ContactStore;
 }
 
 /**

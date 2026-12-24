@@ -29,6 +29,8 @@ export type {SpinnerProps} from './components/Spinner';
 export {Switch} from './components/Switch';
 export type {SwitchProps} from './components/Switch';
 export {Tab, TabList, TabPanel, Tabs} from './components/Tabs';
+export {TextArea} from './components/TextArea';
+export type {TextAreaProps} from './components/TextArea';
 export {TextField} from './components/TextField';
 export type {TextFieldProps} from './components/TextField';
 export {ToastQueue, ToastRegion, toasts} from './components/Toast';
