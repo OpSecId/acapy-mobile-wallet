@@ -29,6 +29,23 @@ export interface SentPush {
 export const UNLIMITED: RateLimitSettings = Object.fromEntries(Object.entries(DEFAULT_RATE_LIMITS)
   .map(([name, rule]) => [name, {...rule, limit: 10_000}])) as unknown as RateLimitSettings;
 
+/** A verification message the fake senders kept. */
+export interface SentMessage {
+  kind: 'email' | 'phone';
+  to: string;
+  text: string;
+}
+
+/** The code in the last message sent to an address. */
+export function lastCode(outbox: SentMessage[], to: string): string {
+  const message = outbox.findLast(m => m.to === to);
+  const code = message?.text.match(/\b(\d{6})\b/)?.[1];
+  if(!code) {
+    throw new Error(`No code was sent to ${to}.`);
+  }
+  return code;
+}
+
 export const sha256Hex = (text: string) => 'sha256:' + createHash('sha256').update(text).digest('hex');
 
 /**
@@ -37,7 +54,7 @@ export const sha256Hex = (text: string) => 'sha256:' + createHash('sha256').upda
  */
 export async function startServer(documents: string[], {
   secureCookies = false, sessionTtlMs = 60_000, pushStatus = () => 201, logger, webhookLog, registration = {},
-  messageSender, fetcher, shortLinks
+  messageSender, fetcher, shortLinks, verification
 }: {
   secureCookies?: boolean;
   sessionTtlMs?: number;
@@ -50,11 +67,14 @@ export async function startServer(documents: string[], {
   /** Opens scanned links. Default: this app's own short links, and nothing else. */
   fetcher?: PublicFetcher;
   shortLinks?: AppOptions['shortLinks'];
+  /** Default: email and SMS senders that keep each message in `outbox`. */
+  verification?: AppOptions['verification'];
 } = {}) {
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   const manifest = Object.fromEntries(documents.map(doc => [sha256Hex(doc), doc]));
   const acapy = createFakeAcapy();
   const pushes: SentPush[] = [];
+  const outbox: SentMessage[] = [];
   const send: PushSender = async ({endpoint}, payload) => {
     const statusCode = pushStatus(endpoint);
     if(statusCode >= 400) {
@@ -76,9 +96,17 @@ export async function startServer(documents: string[], {
     registration: {...registration, rateLimits: {...UNLIMITED, ...registration.rateLimits}},
     messageSender,
     shortLinks,
+    verification: verification ?? {
+      email: async ({to, subject, text}) => {
+        outbox.push({kind: 'email', to, text: `${subject}\n${text}`});
+      },
+      sms: async ({to, body}) => {
+        outbox.push({kind: 'phone', to, text: body});
+      }
+    },
     links: {fetcher: fetcher ?? ((url, accept) => ownLinks(app.handler, url, accept))}
   });
-  return {app, store, acapy, pushes};
+  return {app, store, acapy, pushes, outbox};
 }
 
 type Handler = (request: Request, context: {remoteAddress?: string}) => Promise<Response> | Response;

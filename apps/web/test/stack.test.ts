@@ -17,10 +17,12 @@ import {describe, expect, test} from 'vitest';
 import {createApolloClient} from '../src/apollo';
 import manifest from '../src/gql/persisted-documents.json';
 import {
-  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConnectionsQuery, ConversationsQuery,
-  CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation, MarkConversationReadMutation, MeQuery,
-  MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation, UpdateContactMutation, WebhookLogQuery,
-  WebhookTopicsQuery
+  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConfirmEmailMutation, ConnectionsQuery,
+  ConversationsQuery, CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation,
+  MarkConversationReadMutation, MeQuery, MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation,
+  StartEmailVerificationMutation, UpdateContactMutation, VerificationChannelsQuery, WebhookLogQuery, WebhookTopicsQuery,
+  BeginAddPasskeyMutation, BeginStepUpMutation, FinishAddPasskeyMutation, FinishStepUpMutation, PasskeysQuery,
+  RemovePasskeyMutation
 } from '../src/operations';
 import {toContacts} from '../src/contacts';
 
@@ -33,6 +35,7 @@ interface SentRequest {
 }
 
 async function setup() {
+  const outbox: Array<{to: string; subject: string; text: string}> = [];
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
   const acapy = createFakeAcapy();
   const app = createApp({
@@ -43,6 +46,9 @@ async function setup() {
     webhooks: {secret: 'test-webhook-secret', baseUrl: 'http://wallet.test'},
     push: {publicKey: 'test-public-key', privateKey: 'test-private-key', subject: 'mailto:test@example.org'},
     secureCookies: false,
+    verification: {email: async message => {
+      outbox.push(message);
+    }}
   });
   const sent: SentRequest[] = [];
   const jar = new Map<string, string>();
@@ -65,7 +71,7 @@ async function setup() {
   };
   const {handler} = app;
   const client = createApolloClient({uri: 'http://localhost/graphql', fetch: browserFetch});
-  return {client, sent, app, acapy, handler, close: () => store.close()};
+  return {client, sent, app, acapy, handler, outbox, close: () => store.close()};
 }
 
 describe('passkeys through Apollo Client', () => {
@@ -253,6 +259,56 @@ describe('contacts through Apollo Client', () => {
     expect(toContacts(cached.data!.connections, [])[0]).toMatchObject({
       name: 'Library', theirName: 'City Library', notes: 'Card number on the back.'
     });
+    await close();
+  });
+});
+
+describe('verifying the account through Apollo Client', () => {
+  test('an emailed code verifies the account, and the cached account shows it', async () => {
+    const {client, outbox, close} = await setup();
+    const authenticator = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+    expect((await client.query({query: VerificationChannelsQuery})).data!.verificationChannels)
+      .toMatchObject({email: true, phone: false});
+    expect((await client.query({query: MeQuery, fetchPolicy: 'network-only'})).data!.me).toMatchObject({verified: false});
+
+    const started = await client.mutate({mutation: StartEmailVerificationMutation, variables: {email: 'Alex@Example.org'}});
+    expect(started.data!.startEmailVerification.sentTo).toBe('alex@example.org');
+    const code = outbox.at(-1)!.text.match(/\d{6}/)![0];
+    await client.mutate({mutation: ConfirmEmailMutation, variables: {code}});
+    // The account is normalized by id: Me shows the verified address without a refetch.
+    expect((await client.query({query: MeQuery, fetchPolicy: 'cache-only'})).data!.me).toMatchObject({
+      verified: true, email: {value: 'alex@example.org'}, phone: null
+    });
+    await close();
+  });
+});
+
+describe('passkeys through Apollo Client', () => {
+  test('confirm, add a synced passkey, and remove the first, by trusted-document hash', async () => {
+    const {client, outbox, close} = await setup();
+    const phone = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: phone.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+    await client.mutate({mutation: StartEmailVerificationMutation, variables: {email: 'alex@example.org'}});
+    await client.mutate({mutation: ConfirmEmailMutation, variables: {code: outbox.at(-1)!.text.match(/\d{6}/)![0]}});
+
+    const beginStepUp = await client.mutate({mutation: BeginStepUpMutation});
+    await client.mutate({mutation: FinishStepUpMutation,
+      variables: {response: phone.authenticate(beginStepUp.data!.beginStepUp as PublicKeyCredentialRequestOptionsJSON)}});
+    const laptop = new SoftAuthenticator(ORIGIN, 'localhost', {synced: true});
+    const beginAdd = await client.mutate({mutation: BeginAddPasskeyMutation, variables: {name: 'Laptop'}});
+    const added = await client.mutate({mutation: FinishAddPasskeyMutation,
+      variables: {response: laptop.register(beginAdd.data!.beginAddPasskey as PublicKeyCredentialCreationOptionsJSON)}});
+    expect(added.data!.finishAddPasskey).toMatchObject({name: 'Laptop', synced: true});
+
+    const listed = await client.query({query: PasskeysQuery, fetchPolicy: 'network-only'});
+    expect(listed.data!.passkeys.map(p => p.name)).toEqual(['Passkey 1', 'Laptop']);
+    const removed = await client.mutate({mutation: RemovePasskeyMutation, variables: {id: listed.data!.passkeys[0]!.id}});
+    expect(removed.data!.removePasskey.passkeys.map(p => p.name)).toEqual(['Laptop']);
     await close();
   });
 });

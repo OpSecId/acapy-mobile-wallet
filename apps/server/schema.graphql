@@ -2,7 +2,12 @@
 type Account {
   createdAt: DateTime!
   displayName: String!
+  email: VerifiedAddress
   id: ID!
+  phone: VerifiedAddress
+
+  """Whether the account has a verified email address or phone number."""
+  verified: Boolean!
 }
 
 type AccountRenamed {
@@ -138,6 +143,14 @@ type Mutation {
   addPushSubscription(subscription: PushSubscriptionInput!): Boolean!
 
   """
+  Starts adding a passkey. Needs a verified account (NOT_VERIFIED) and a confirmation in the last 5 minutes (STEP_UP_REQUIRED). Returns WebAuthn creation options.
+  """
+  beginAddPasskey(
+    """Such as "Work laptop". Defaults to "Passkey 2" and so on."""
+    name: String
+  ): JSON!
+
+  """
   Starts creating an account with a new passkey. Returns WebAuthn creation options. An empty name gets a generated one, such as "Amber Falcon". In registration mode INVITE, inviteCode must be a live invite code. Rate limited per client.
   """
   beginRegistration(
@@ -150,13 +163,31 @@ type Mutation {
   """Starts signing in with a passkey. Returns WebAuthn request options."""
   beginSignIn: JSON!
 
+  """
+  Starts confirming with one of this account's passkeys, which adding or removing passkeys needs. Returns WebAuthn request options.
+  """
+  beginStepUp: JSON!
+
   """Deletes the signed-in wallet's webhook log."""
   clearWebhookLog: Boolean!
+
+  """
+  Checks the code sent by startEmailVerification and saves the address. Five tries per code.
+  """
+  confirmEmail(code: String!): Account!
+
+  """
+  Checks the code sent by startPhoneVerification and saves the number. Five tries per code.
+  """
+  confirmPhone(code: String!): Account!
 
   """
   Creates a single-use invitation for someone to connect with this wallet, and its short link.
   """
   createInvitation: ContactInvitation!
+
+  """Verifies and saves the new passkey."""
+  finishAddPasskey(response: JSON!): Passkey!
 
   """Verifies the new passkey, creates the account and signs in."""
   finishRegistration(response: JSON!): Account!
@@ -165,12 +196,28 @@ type Mutation {
   finishSignIn(response: JSON!): Account!
 
   """
+  Verifies the confirmation. Returns until when passkeys can be changed without another.
+  """
+  finishStepUp(response: JSON!): DateTime!
+
+  """
   Marks the messages with a connection as read. False when there are none.
   """
   markConversationRead(connectionId: ID!): Boolean!
 
   """Deletes a connection from this wallet."""
   removeConnection(id: ID!): Boolean!
+
+  """Takes the verified email address off the account."""
+  removeEmail: Account!
+
+  """
+  Removes one of this account's passkeys, never the last. Needs what beginAddPasskey needs.
+  """
+  removePasskey(id: ID!): PasskeysChanged!
+
+  """Takes the verified phone number off the account."""
+  removePhone: Account!
 
   """
   Stops notifications to a browser. Returns false when this account has no such subscription.
@@ -191,6 +238,14 @@ type Mutation {
   """Ends this browser's session."""
   signOut: Boolean!
 
+  """Sends a code to an email address, to verify the account. Rate limited."""
+  startEmailVerification(email: String!): VerificationStarted!
+
+  """
+  Texts a code to a phone number in international form, to verify the account. Rate limited.
+  """
+  startPhoneVerification(phone: String!): VerificationStarted!
+
   """
   Changes what this wallet keeps about a connection. A value replaces, null or an empty string clears, and a field left out stays.
   """
@@ -205,12 +260,38 @@ type Mutation {
   ): Connection!
 }
 
+"""A passkey that signs in to this account."""
+type Passkey {
+  createdAt: DateTime!
+
+  """The credential ID, base64url."""
+  id: ID!
+  lastUsedAt: DateTime
+  name: String!
+
+  """
+  Whether its passkey manager backs it up, such as to the user's cloud account. One that is not lives on one device only.
+  """
+  synced: Boolean!
+}
+
 """
 What the browser needs to rename the account's passkey (PublicKeyCredential.signalCurrentUserDetails).
 """
 type PasskeyUserDetails {
   displayName: String!
   name: String!
+  rpId: String!
+
+  """The WebAuthn user handle, base64url."""
+  userId: String!
+}
+
+"""
+The account's passkeys after a change, and what the browser needs to tell its passkey manager (PublicKeyCredential.signalAllAcceptedCredentials).
+"""
+type PasskeysChanged {
+  passkeys: [Passkey!]!
   rpId: String!
 
   """The WebAuthn user handle, base64url."""
@@ -251,6 +332,9 @@ type Query {
     limit: Int = 50
   ): [Message!]!
 
+  """The signed-in account's passkeys, oldest first."""
+  passkeys: [Passkey!]!
+
   """
   The server's VAPID public key (base64url), the applicationServerKey for PushManager.subscribe.
   """
@@ -260,6 +344,9 @@ type Query {
   Who can create a wallet, so the sign-in screen offers the right actions.
   """
   registrationMode: RegistrationMode!
+
+  """What this server can send verification codes to."""
+  verificationChannels: VerificationChannels!
 
   """
   The signed-in wallet's recent webhook calls, newest first. Kept for 7 days, at most 500.
@@ -295,6 +382,29 @@ enum RegistrationMode {
 type Subscription {
   """Events from the agent for the signed-in wallet, as they arrive."""
   walletEvents: WalletEvent!
+}
+
+"""What this server can send verification codes to."""
+type VerificationChannels {
+  email: Boolean!
+  phone: Boolean!
+}
+
+"""A code is on its way."""
+type VerificationStarted {
+  expiresAt: DateTime!
+
+  """The address or number, as the server reads it."""
+  sentTo: String!
+}
+
+"""
+An email address or phone number the account holder confirmed with a code.
+"""
+type VerifiedAddress {
+  """The email address in lowercase, or the phone number in E.164."""
+  value: String!
+  verifiedAt: DateTime!
 }
 
 """An event from the ACA-Py agent for the signed-in wallet."""

@@ -11,8 +11,17 @@ export const CATEGORY = {
   message: 'message',
   conversation: 'conversation',
   shortLink: 'short_link',
-  contact: 'contact'
+  contact: 'contact',
+  verification: 'verification',
+  verifiedAddress: 'verified_address'
 } as const;
+
+/** An email address or phone number the account holder proved they receive messages at. */
+export interface VerifiedAddress {
+  /** The normalized address: lowercase email, or E.164 phone number. */
+  value: string;
+  verifiedAt: string;
+}
 
 /** A wallet user. Entry name: the account ID. */
 export interface AccountRecord {
@@ -21,12 +30,16 @@ export interface AccountRecord {
   /** The WebAuthn user handle (base64url): random, and never shown. */
   webauthnUserId: string;
   createdAt: string;
+  email?: VerifiedAddress | null;
+  phone?: VerifiedAddress | null;
 }
 
 /** A passkey. Entry name: the credential ID. Tag: accountId. */
 export interface PasskeyRecord {
   credentialId: string;
   accountId: string;
+  /** What the user calls it, such as "Work laptop". Missing on passkeys from before names. */
+  name?: string;
   /** COSE public key, base64url. */
   publicKey: string;
   counter: number;
@@ -44,6 +57,8 @@ export interface SessionRecord {
   lastSeenAt: string;
   /** The tenant's ACA-Py bearer token. Never sent to the browser. */
   tenantToken: string;
+  /** When the user last confirmed with a passkey in this session, for changes to their passkeys. */
+  steppedUpAt?: string;
 }
 
 /** An account's ACA-Py subwallet. Entry name: the account ID. Tag: walletId. */
@@ -97,4 +112,16 @@ export type CeremonyRecord =
   | {
     kind: 'authentication';
     challenge: string;
+  }
+  | {
+    /** Confirming with an existing passkey before changing the account's passkeys. */
+    kind: 'stepUp';
+    challenge: string;
+    accountId: string;
+  }
+  | {
+    kind: 'addPasskey';
+    challenge: string;
+    accountId: string;
+    name: string;
   };

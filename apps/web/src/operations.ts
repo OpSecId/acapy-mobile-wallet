@@ -6,6 +6,110 @@ export const MeQuery = graphql(`
       id
       displayName
       createdAt
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
+    }
+  }
+`);
+
+export const VerificationChannelsQuery = graphql(`
+  query VerificationChannels {
+    verificationChannels {
+      email
+      phone
+    }
+  }
+`);
+
+export const StartEmailVerificationMutation = graphql(`
+  mutation StartEmailVerification($email: String!) {
+    startEmailVerification(email: $email) {
+      sentTo
+      expiresAt
+    }
+  }
+`);
+
+export const StartPhoneVerificationMutation = graphql(`
+  mutation StartPhoneVerification($phone: String!) {
+    startPhoneVerification(phone: $phone) {
+      sentTo
+      expiresAt
+    }
+  }
+`);
+
+export const ConfirmEmailMutation = graphql(`
+  mutation ConfirmEmail($code: String!) {
+    confirmEmail(code: $code) {
+      id
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
+    }
+  }
+`);
+
+export const ConfirmPhoneMutation = graphql(`
+  mutation ConfirmPhone($code: String!) {
+    confirmPhone(code: $code) {
+      id
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
+    }
+  }
+`);
+
+export const RemoveEmailMutation = graphql(`
+  mutation RemoveEmail {
+    removeEmail {
+      id
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
+    }
+  }
+`);
+
+export const RemovePhoneMutation = graphql(`
+  mutation RemovePhone {
+    removePhone {
+      id
+      verified
+      email {
+        value
+        verifiedAt
+      }
+      phone {
+        value
+        verifiedAt
+      }
     }
   }
 `);
@@ -241,5 +345,63 @@ export const RetryMessageMutation = graphql(`
 export const MarkConversationReadMutation = graphql(`
   mutation MarkConversationRead($connectionId: ID!) {
     markConversationRead(connectionId: $connectionId)
+  }
+`);
+
+export const PasskeysQuery = graphql(`
+  query Passkeys {
+    passkeys {
+      id
+      name
+      createdAt
+      lastUsedAt
+      synced
+    }
+  }
+`);
+
+export const BeginStepUpMutation = graphql(`
+  mutation BeginStepUp {
+    beginStepUp
+  }
+`);
+
+export const FinishStepUpMutation = graphql(`
+  mutation FinishStepUp($response: JSON!) {
+    finishStepUp(response: $response)
+  }
+`);
+
+export const BeginAddPasskeyMutation = graphql(`
+  mutation BeginAddPasskey($name: String) {
+    beginAddPasskey(name: $name)
+  }
+`);
+
+export const FinishAddPasskeyMutation = graphql(`
+  mutation FinishAddPasskey($response: JSON!) {
+    finishAddPasskey(response: $response) {
+      id
+      name
+      createdAt
+      lastUsedAt
+      synced
+    }
+  }
+`);
+
+export const RemovePasskeyMutation = graphql(`
+  mutation RemovePasskey($id: ID!) {
+    removePasskey(id: $id) {
+      passkeys {
+        id
+        name
+        createdAt
+        lastUsedAt
+        synced
+      }
+      rpId
+      userId
+    }
   }
 `);

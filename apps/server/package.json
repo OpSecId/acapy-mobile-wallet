@@ -33,12 +33,14 @@
     "@whatwg-node/server": "^0.13.3",
     "graphql": "^17.1.0",
     "graphql-yoga": "^6.2.0",
+    "nodemailer": "^11.1.0",
     "pino": "^10.4.0",
     "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22",
+    "@types/nodemailer": "^8.0.2",
     "@types/web-push": "^3.6.4",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
