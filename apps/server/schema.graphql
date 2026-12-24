@@ -34,6 +34,19 @@ enum ConnectionState {
   PENDING
 }
 
+"""The basic messages with one connection."""
+type Conversation {
+  connectionId: ID!
+  lastDirection: MessageDirection!
+  lastMessageAt: DateTime!
+  lastMessageId: ID!
+  lastStatus: MessageStatus!
+
+  """The start of the last message."""
+  preview: String!
+  unreadCount: Int!
+}
+
 """An ISO 8601 date and time, in UTC."""
 scalar DateTime
 
@@ -41,6 +54,45 @@ scalar DateTime
 A JSON value: WebAuthn options and responses, passed through unchanged.
 """
 scalar JSON
+
+"""A DIDComm basic message to or from a connection."""
+type Message {
+  connectionId: ID!
+  content: String!
+
+  """When it was received, or written."""
+  createdAt: DateTime!
+  direction: MessageDirection!
+  id: ID!
+
+  """
+  The sender's time for received messages; when it was handed to the agent for sent ones.
+  """
+  sentAt: DateTime
+  status: MessageStatus!
+}
+
+enum MessageDirection {
+  """From the other party."""
+  RECEIVED
+
+  """From this wallet."""
+  SENT
+}
+
+enum MessageStatus {
+  """Could not be sent. retryMessage tries again."""
+  FAILED
+
+  """Waiting to be sent; retried automatically."""
+  PENDING
+
+  """A message from the other party."""
+  RECEIVED
+
+  """Handed to the agent. Basic messages have no delivery receipt."""
+  SENT
+}
 
 type Mutation {
   """
@@ -75,6 +127,11 @@ type Mutation {
   """Verifies the passkey and signs in."""
   finishSignIn(response: JSON!): Account!
 
+  """
+  Marks the messages with a connection as read. False when there are none.
+  """
+  markConversationRead(connectionId: ID!): Boolean!
+
   """Deletes a connection from this wallet."""
   removeConnection(id: ID!): Boolean!
 
@@ -85,6 +142,14 @@ type Mutation {
 
   """Renames the signed-in account (1 to 64 characters)."""
   renameAccount(displayName: String!): AccountRenamed!
+
+  """Sends a FAILED message again."""
+  retryMessage(id: ID!): Message!
+
+  """
+  Sends a basic message to a connection, at most 2000 characters. Returns it as PENDING at once; walletEvents reports it SENT or FAILED.
+  """
+  sendMessage(connectionId: ID!, content: String!): Message!
 
   """Ends this browser's session."""
   signOut: Boolean!
@@ -120,8 +185,21 @@ type Query {
   """This wallet's connections, newest first."""
   connections: [Connection!]!
 
+  """This wallet's basic message conversations, most recent first."""
+  conversations: [Conversation!]!
+
   """The signed-in account, or null when signed out."""
   me: Account
+
+  """Basic messages with a connection, newest first."""
+  messages(
+    """Only messages older than this message ID, for the next page."""
+    before: ID
+    connectionId: ID!
+
+    """At most 200."""
+    limit: Int = 50
+  ): [Message!]!
 
   """
   The server's VAPID public key (base64url), the applicationServerKey for PushManager.subscribe.

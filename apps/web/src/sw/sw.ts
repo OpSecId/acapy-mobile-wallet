@@ -55,7 +55,8 @@ self.addEventListener('fetch', event => {
 });
 
 const MESSAGES: Record<string, {title: string; body: string; path: string}> = {
-  connections: {title: 'New connection', body: 'A new connection is ready in your wallet.', path: '#/connections'}
+  connections: {title: 'New connection', body: 'A new connection is ready in your wallet.', path: '#/connections'},
+  basicmessages: {title: 'New message', body: 'You have a new message in your wallet.', path: '#/connections'}
 };
 const FALLBACK = {title: 'Wallet update', body: 'Something changed in your wallet.', path: '#/'};
 

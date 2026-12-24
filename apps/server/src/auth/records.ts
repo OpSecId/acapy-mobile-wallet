@@ -7,7 +7,9 @@ export const CATEGORY = {
   tenant: 'tenant',
   pushSubscription: 'push_subscription',
   webhookLog: 'webhook_log',
-  invite: 'invite'
+  invite: 'invite',
+  message: 'message',
+  conversation: 'conversation'
 } as const;
 
 /** A wallet user. Entry name: the account ID. */

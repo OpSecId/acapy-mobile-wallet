@@ -117,12 +117,32 @@ Every webhook topic ACA-Py sends (26 in acapy-agent 1.6.3, listed in
 topics and lists it in `FEATURE_HANDLERS`; every other topic gets
 `NotImplementedHandler`, which only records the call. Handlers can act in the
 wallet's ACA-Py tenant (`this.acapy(walletId)`), notify its user
-(`this.notify(event)`) and log. Today `ConnectionsHandler` is the only
-feature handler.
+(`this.notify(event)`) and log. Today the feature handlers are
+`ConnectionsHandler` and `BasicMessagesHandler`.
 
 ACA-Py gets its response as soon as the webhook's key is checked; handling
 runs after. A handler that throws is logged and recorded, and never fails
 the webhook. Each call is then published live to the wallet's open apps.
+
+## Basic messages
+
+Wallets exchange DIDComm basic messages (RFC 0095) with their connections.
+ACA-Py keeps no copy of them, so the server stores both directions in the
+Askar store, encrypted at rest, with one conversation record per connection
+for the list and unread counts. A message webhook sent again is stored once.
+The push sent while no app is open says only "New message", and the webhook
+log redacts message text. Deleting a connection, in the app or in the agent,
+deletes its messages.
+
+Sending is queued: `sendMessage` stores the message as pending and returns.
+Each connection's messages are handed to the agent one at a time, in order;
+different connections and wallets send in parallel. ACA-Py accepts a message
+for a connection that is not ready and drops it, so the server checks the
+connection first. A failed attempt is retried after 5 s, 30 s, 2 min and
+10 min, then the message is marked failed and `retryMessage` sends it again.
+Messages to a deleted connection fail at once. "Sent" means handed to the
+agent: basic messages have no delivery receipt. The queue lives in memory in
+one server process and picks up pending messages at startup.
 
 ## Logging and the webhook log
 

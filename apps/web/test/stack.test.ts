@@ -134,7 +134,7 @@ describe('developer tools through Apollo Client', () => {
       payload: {connection_id: 'c-1', invitation_key: '[redacted]'}
     }]);
     const topics = await client.query({query: WebhookTopicsQuery});
-    expect(topics.data!.webhookTopics.filter(topic => topic.implemented).map(topic => topic.topic)).toEqual(['connections']);
+    expect(topics.data!.webhookTopics.filter(topic => topic.implemented).map(topic => topic.topic)).toEqual(['basicmessages', 'connections']);
 
     await client.mutate({mutation: ClearWebhookLogMutation});
     const cleared = await client.query({query: WebhookLogQuery, variables: {limit: 10}, fetchPolicy: 'network-only'});

@@ -1,5 +1,7 @@
 import type {TenantCall, TenantService} from '../acapy/TenantService';
 import type {Logger} from '../log';
+import type {MessageSender} from '../messages/MessageSender';
+import type {MessageStore} from '../messages/MessageStore';
 import type {Notification, Notifier} from '../notifications/Notifier';
 
 /** A webhook from ACA-Py for one wallet, after its key was checked. */
@@ -27,6 +29,8 @@ export interface HandlerDeps {
   tenants: TenantService;
   notifier: Notifier;
   logger: Logger;
+  messages: MessageStore;
+  sender: MessageSender;
 }
 
 /**

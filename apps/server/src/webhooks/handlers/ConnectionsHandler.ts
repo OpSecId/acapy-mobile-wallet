@@ -7,7 +7,7 @@ const label = (event: WebhookEvent) =>
 /**
  * Connection state changes. A connection that can carry messages
  * (`active`, or `completed`, its RFC 23 name) is worth telling the user
- * about; a failed one is logged.
+ * about; a failed one is logged. A deleted one takes its messages with it.
  */
 export class ConnectionsHandler extends WebhookHandler {
   readonly topics = ['connections'] as const;
@@ -27,6 +27,14 @@ export class ConnectionsHandler extends WebhookHandler {
           outcome: 'handled',
           summary: `Connection ${name ? `to ${name} ` : ''}failed${reason ? `: ${reason}` : ''}`
         };
+      }
+      case 'deleted': {
+        if(!event.recordId) {
+          return {outcome: 'ignored'};
+        }
+        this.deps.sender.forget(event.walletId, event.recordId);
+        await this.deps.messages.removeConnection(event.walletId, event.recordId);
+        return {outcome: 'handled', summary: `Connection ${name ? `to ${name} ` : ''}deleted`};
       }
       default:
         return {outcome: 'ignored'};

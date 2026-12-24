@@ -90,15 +90,17 @@ function capturedLogger(level = 'debug'): {logger: Logger; lines: Array<Record<s
 }
 
 describe('topic registry', () => {
-  test('every topic ACA-Py sends has a handler; only connections is implemented so far', async () => {
+  test('every topic ACA-Py sends has a handler; connections and basic messages are implemented', async () => {
     const server = await setup();
     const alex = await user(server, 'Alex');
     const result = await alex.client.call(TOPICS);
     const topics = result.data!.webhookTopics as Array<{topic: string; handler: string; implemented: boolean}>;
     expect(topics.map(t => t.topic).sort()).toEqual(Object.keys(ACAPY_TOPICS).sort());
     expect(topics).toHaveLength(26);
-    expect(topics.filter(t => t.implemented)).toEqual(
-      [{topic: 'connections', handler: 'ConnectionsHandler', implemented: true}]);
+    expect(topics.filter(t => t.implemented)).toEqual([
+      {topic: 'basicmessages', handler: 'BasicMessagesHandler', implemented: true},
+      {topic: 'connections', handler: 'ConnectionsHandler', implemented: true}
+    ]);
     expect(topics.find(t => t.topic === 'present_proof_v2_0')).toMatchObject({handler: 'NotImplementedHandler'});
   });
 
@@ -270,7 +272,7 @@ describe('webhook log', () => {
   test('a large payload is cut short and marked', async () => {
     const server = await setup({webhookLog: {maxPayloadBytes: 100}});
     const alex = await user(server, 'Alex');
-    await webhook(server, alex.walletId, 'basicmessages', {message_id: 'm-1', content: 'x'.repeat(500)});
+    await webhook(server, alex.walletId, 'present_proof_v2_0', {pres_ex_id: 'p-1', comment: 'x'.repeat(500)});
     const [entry] = await logOf(alex.client);
     expect(entry!.payloadTruncated).toBe(true);
     expect(typeof entry!.payload).toBe('string');
