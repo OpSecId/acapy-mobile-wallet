@@ -1,10 +1,11 @@
 import {Switch} from '@acapy-mobile-wallet/ui';
 import {ChevronRight} from 'lucide-react';
 import {AccountNameSetting} from './AccountNameSetting';
+import {InstallSetting} from './InstallApp';
 import {NotificationsSetting} from './NotificationsSetting';
 import {useDeveloperTools} from './useDeveloperTools';
 
-/** The wallet's settings: its name, notifications, and developer tools under Advanced. */
+/** The wallet's settings: its name, notifications, installing the app, and developer tools under Advanced. */
 export function Settings({displayName}: {displayName: string}) {
   const [developerTools, setDeveloperTools] = useDeveloperTools();
   return (
@@ -12,6 +13,7 @@ export function Settings({displayName}: {displayName: string}) {
       <h2 id="settings-heading" className="text-lg font-semibold text-fg">Settings</h2>
       <AccountNameSetting displayName={displayName} />
       <NotificationsSetting />
+      <InstallSetting />
 
       <section aria-labelledby="advanced-heading" className="rounded-lg border border-border bg-surface p-4">
         <h3 id="advanced-heading" className="mb-3 text-base font-semibold text-fg">Advanced</h3>

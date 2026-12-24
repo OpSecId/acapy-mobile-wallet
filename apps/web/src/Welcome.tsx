@@ -4,6 +4,7 @@ import {browserSupportsWebAuthn} from '@simplewebauthn/browser';
 import {TriangleAlert} from 'lucide-react';
 import {useState, type FormEvent} from 'react';
 import {hasDeviceHint, leadingAction, type LeadingAction} from './deviceHint';
+import {InstallButton} from './InstallApp';
 import {clearInvite, saveInvite} from './invite';
 import {RegistrationModeQuery} from './operations';
 import type {useAuth} from './useAuth';
@@ -147,6 +148,8 @@ export function Welcome({auth, invite, onInviteChange}: {
       {auth.error && auth.failure?.reason !== 'notRegistered' && !inviteRejected && (
         <p role="alert" className="animate-fade-in text-center text-sm text-danger-text">{auth.error}</p>
       )}
+
+      <InstallButton />
     </main>
   );
 }
