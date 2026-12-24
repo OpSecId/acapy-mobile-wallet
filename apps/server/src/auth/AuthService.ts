@@ -6,10 +6,12 @@ import {
 import {GraphQLError} from 'graphql';
 import {randomBytes, randomUUID} from 'node:crypto';
 import type {TenantService} from '../acapy/TenantService';
+import {SERVER_WIDE, type RateLimiter} from '../limits/RateLimiter';
 import {inTransaction, withSession, type Store} from '../store';
 import {
   CATEGORY, type AccountRecord, type CeremonyRecord, type PasskeyRecord, type SessionRecord, type TenantRecord
 } from './records';
+import {inviteInvalid, type InviteService} from './InviteService';
 import {generateWalletName} from './names';
 import {newToken, tokenId} from './tokens';
 
@@ -21,6 +23,22 @@ export interface AuthSettings {
   origin: string;
   sessionTtlMs: number;
   ceremonyTtlMs: number;
+}
+
+/**
+ * Who can create a wallet: anyone (open), people with an invite code
+ * (invite), or no one (closed). Existing users can always sign in.
+ */
+export type RegistrationMode = 'open' | 'invite' | 'closed';
+
+export const REGISTRATION_MODES: readonly RegistrationMode[] = ['open', 'invite', 'closed'];
+
+/** Who can create a wallet, and how many wallets the server creates. */
+export interface RegistrationPolicy {
+  mode: RegistrationMode;
+  invites: InviteService;
+  /** Counts new wallets against the server-wide limit. */
+  limiter: RateLimiter;
 }
 
 /** A new session's cookie token and the account it belongs to. */
@@ -69,13 +87,26 @@ export class AuthService {
   constructor(
     private readonly store: Store,
     private readonly settings: AuthSettings,
-    private readonly tenants: TenantService
+    private readonly tenants: TenantService,
+    private readonly registration: RegistrationPolicy
   ) {}
 
-  /** Starts creating an account. Returns options for the browser and a ceremony token for a cookie. */
-  async beginRegistration(displayName: string):
+  get registrationMode(): RegistrationMode {
+    return this.registration.mode;
+  }
+
+  /**
+   * Starts creating an account. In invite mode `inviteCode` must name a live
+   * invite; no use is taken until the account exists. Returns options for the
+   * browser and a ceremony token for a cookie.
+   */
+  async beginRegistration(displayName: string, inviteCode?: string | null):
     Promise<{options: PublicKeyCredentialCreationOptionsJSON; ceremonyToken: string}> {
+    this.checkRegistrationOpen();
     const name = checkName(displayName) || generateWalletName();
+    const invite = this.registration.mode === 'invite' ?
+      await this.registration.invites.check(inviteCode ?? '') :
+      undefined;
     const webauthnUserId = randomBytes(32);
     const options = await generateRegistrationOptions({
       rpName: this.settings.rpName,
@@ -91,7 +122,8 @@ export class AuthService {
     const ceremony: CeremonyRecord = {
       kind: 'registration',
       challenge: options.challenge,
-      account: {id: randomUUID(), displayName: name, webauthnUserId: webauthnUserId.toString('base64url')}
+      account: {id: randomUUID(), displayName: name, webauthnUserId: webauthnUserId.toString('base64url')},
+      ...invite && {invite}
     };
     return {options, ceremonyToken: await this.saveCeremony(ceremony)};
   }
@@ -99,7 +131,9 @@ export class AuthService {
   /** Verifies the new passkey, creates the account and signs it in. */
   async finishRegistration(ceremonyToken: string | undefined, response: RegistrationResponseJSON):
     Promise<StartedSession> {
+    this.checkRegistrationOpen();
     const ceremony = await this.takeCeremony(ceremonyToken, 'registration');
+    const {invites, limiter, mode} = this.registration;
     let verification;
     try {
       verification = await verifyRegistrationResponse({
@@ -127,11 +161,20 @@ export class AuthService {
       backedUp: info.credentialBackedUp,
       createdAt: account.createdAt
     };
+    // In invite mode, the invite must still be live; its use is taken below,
+    // with the account.
+    if(mode === 'invite' && !(ceremony.invite && await invites.isLive(ceremony.invite))) {
+      throw inviteInvalid();
+    }
+    limiter.enforce('newWallet', SERVER_WIDE);
     // Create the ACA-Py subwallet first: if that fails, no account exists and
     // the user can simply try again.
     const tenant = await this.tenants.provision(account.id);
     try {
       await inTransaction(this.store, async session => {
+        if(mode === 'invite') {
+          await invites.take(session, ceremony.invite!);
+        }
         await session.insert({category: CATEGORY.account, name: account.id, value: {...account}});
         await session.insert({
           category: CATEGORY.passkey, name: passkey.credentialId, value: {...passkey}, tags: {accountId: account.id}
@@ -294,6 +337,12 @@ export class AuthService {
         await session.remove({category: CATEGORY.session, name});
       }
     });
+  }
+
+  private checkRegistrationOpen(): void {
+    if(this.registration.mode === 'closed') {
+      throw authError('This wallet isn\'t accepting new accounts.', 'REGISTRATION_CLOSED');
+    }
   }
 
   private async createSession(accountId: string, tenantToken: string): Promise<string> {

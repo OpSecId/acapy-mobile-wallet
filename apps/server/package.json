@@ -19,7 +19,8 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
-    "setup-env": "tsx scripts/setup-env.ts"
+    "setup-env": "tsx scripts/setup-env.ts",
+    "invite": "tsx --env-file-if-exists=../../.env scripts/invite.ts"
   },
   "dependencies": {
     "@graphql-hive/logger": "^1.2.0",

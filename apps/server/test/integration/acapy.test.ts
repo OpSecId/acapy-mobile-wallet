@@ -14,7 +14,7 @@ import {createApp} from '../../src/app';
 import {deriveVapidKeys} from '../../src/push/vapid';
 import {generateStoreKey, openStore, type Store} from '../../src/store';
 import {DOCS, register} from '../support/flows';
-import {createClient, ORIGIN, RP_ID, sha256Hex} from '../support/harness';
+import {createClient, ORIGIN, RP_ID, sha256Hex, UNLIMITED} from '../support/harness';
 import {SoftAuthenticator} from '../support/softAuthenticator';
 
 function env(name: string): string {
@@ -55,6 +55,7 @@ beforeAll(async () => {
       .map(doc => [sha256Hex(doc), doc])),
     store,
     auth: {rpId: RP_ID, rpName: 'Integration', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
+    registration: {rateLimits: UNLIMITED},
     acapy: {
       adminUrl: process.env.MOBILE_WALLET_ACAPY_ADMIN_URL ?? 'http://127.0.0.1:8020',
       adminApiKey: env('MOBILE_WALLET_ACAPY_ADMIN_API_KEY'),

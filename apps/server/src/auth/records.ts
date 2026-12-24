@@ -6,7 +6,8 @@ export const CATEGORY = {
   ceremony: 'ceremony',
   tenant: 'tenant',
   pushSubscription: 'push_subscription',
-  webhookLog: 'webhook_log'
+  webhookLog: 'webhook_log',
+  invite: 'invite'
 } as const;
 
 /** A wallet user. Entry name: the account ID. */
@@ -63,6 +64,21 @@ export interface PushSubscriptionRecord {
 }
 
 /**
+ * An invite to create a wallet. Entry name: the SHA-256 hash of the code, so
+ * the code itself is never stored. Tag: id. Expires with the entry.
+ */
+export interface InviteRecord {
+  /** A short ID to list and revoke the invite by. */
+  id: string;
+  /** How many more wallets it can create. */
+  usesLeft: number;
+  /** How many wallets it could create at first. */
+  uses: number;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/**
  * A WebAuthn ceremony in progress. Entry name: hash of the ceremony cookie.
  * Expires after five minutes and is deleted on first use.
  */
@@ -71,6 +87,8 @@ export type CeremonyRecord =
     kind: 'registration';
     challenge: string;
     account: {id: string; displayName: string; webauthnUserId: string};
+    /** The invite's entry name, when the wallet needs an invite. */
+    invite?: string;
   }
   | {
     kind: 'authentication';

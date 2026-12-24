@@ -1,4 +1,5 @@
 import {fileURLToPath} from 'node:url';
+import {REGISTRATION_MODES, type RegistrationMode} from './auth/AuthService';
 import {deriveVapidKeys, vapidSubject} from './push/vapid';
 
 const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));
@@ -7,6 +8,22 @@ function required(name: string): string {
   const value = process.env[name];
   if(!value) {
     throw new Error(`${name} is not set. For local development, run "pnpm setup:env" to create .env.`);
+  }
+  return value;
+}
+
+function registrationMode(): RegistrationMode {
+  const value = (process.env.MOBILE_WALLET_REGISTRATION ?? 'open') as RegistrationMode;
+  if(!REGISTRATION_MODES.includes(value)) {
+    throw new Error(`MOBILE_WALLET_REGISTRATION must be ${REGISTRATION_MODES.join(', ')}; it is "${value}".`);
+  }
+  return value;
+}
+
+function trustedProxies(): number {
+  const value = Number(process.env.MOBILE_WALLET_TRUSTED_PROXIES ?? 0);
+  if(!Number.isInteger(value) || value < 0) {
+    throw new Error('MOBILE_WALLET_TRUSTED_PROXIES must be a whole number: how many proxies are in front of the server.');
   }
   return value;
 }
@@ -43,6 +60,10 @@ export function loadConfig() {
     push: {
       ...deriveVapidKeys(webhookSecret),
       subject: vapidSubject(process.env.MOBILE_WALLET_VAPID_SUBJECT, origin)
+    },
+    registration: {
+      mode: registrationMode(),
+      trustedProxies: trustedProxies()
     },
     log: {
       level: process.env.MOBILE_WALLET_LOG_LEVEL ?? 'info',

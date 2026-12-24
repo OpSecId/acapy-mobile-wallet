@@ -54,9 +54,14 @@ type Mutation {
   addPushSubscription(subscription: PushSubscriptionInput!): Boolean!
 
   """
-  Starts creating an account with a new passkey. Returns WebAuthn creation options. An empty name gets a generated one, such as "Amber Falcon".
+  Starts creating an account with a new passkey. Returns WebAuthn creation options. An empty name gets a generated one, such as "Amber Falcon". In registration mode INVITE, inviteCode must be a live invite code. Rate limited per client.
   """
-  beginRegistration(displayName: String!): JSON!
+  beginRegistration(
+    displayName: String!
+
+    """Such as "K7QM-2HZD". Case and separators do not matter."""
+    inviteCode: String
+  ): JSON!
 
   """Starts signing in with a passkey. Returns WebAuthn request options."""
   beginSignIn: JSON!
@@ -124,6 +129,11 @@ type Query {
   pushPublicKey: String!
 
   """
+  Who can create a wallet, so the sign-in screen offers the right actions.
+  """
+  registrationMode: RegistrationMode!
+
+  """
   The signed-in wallet's recent webhook calls, newest first. Kept for 7 days, at most 500.
   """
   webhookLog(
@@ -138,6 +148,20 @@ type Query {
   Every agent webhook topic this server registers, and whether a feature handles it.
   """
   webhookTopics: [WebhookTopic!]!
+}
+
+"""
+Who can create a wallet on this server. Existing users can always sign in.
+"""
+enum RegistrationMode {
+  """No new wallets."""
+  CLOSED
+
+  """Creating a wallet needs an invite code."""
+  INVITE
+
+  """Anyone can create a wallet."""
+  OPEN
 }
 
 type Subscription {
