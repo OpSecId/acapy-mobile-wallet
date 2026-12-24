@@ -1,10 +1,12 @@
 import {AppShell, Button, type NavItem} from '@acapy-mobile-wallet/ui';
-import {Link2, Wallet} from 'lucide-react';
+import {Link2, Settings as SettingsIcon, Wallet} from 'lucide-react';
 import {ActivityFeed} from './ActivityFeed';
 import {Connections} from './Connections';
-import {NotificationsSetting} from './NotificationsSetting';
+import {Settings} from './Settings';
+import {useDeveloperTools} from './useDeveloperTools';
 import {useHashRoute} from './useHashRoute';
 import {useWalletEvents} from './useWalletEvents';
+import {WebhookLog} from './WebhookLog';
 import type {MeQuery} from './gql/graphql';
 import type {useAuth} from './useAuth';
 
@@ -19,18 +21,31 @@ type Account = NonNullable<MeQuery['me']>;
 export function Home({account, auth}: {account: Account; auth: ReturnType<typeof useAuth>}) {
   const route = useHashRoute();
   const {events, error} = useWalletEvents();
+  const [developerTools] = useDeveloperTools();
+  const section = route === 'connections' ? <Connections /> :
+    route === 'settings' || (route === 'webhooks' && !developerTools) ? <Settings /> :
+      route === 'webhooks' ? <WebhookLog /> :
+        <ActivityFeed events={events} error={error} />;
   return (
     <AppShell
       nav={NAV}
       currentId={route}
       actions={
-        <Button variant="ghost" size="sm" onPress={() => void auth.signOut()} isPending={auth.pending === 'signOut'}>
-          Sign out
-        </Button>
+        <>
+          <a
+            href="#/settings"
+            aria-label="Settings"
+            aria-current={route === 'settings' || route === 'webhooks' ? 'page' : undefined}
+            className="flex size-10 items-center justify-center rounded-md text-fg-muted hover:bg-surface-hover focus-visible:focus-ring">
+            <SettingsIcon size={20} aria-hidden="true" />
+          </a>
+          <Button variant="ghost" size="sm" onPress={() => void auth.signOut()} isPending={auth.pending === 'signOut'}>
+            Sign out
+          </Button>
+        </>
       }>
       <p className="mb-6 text-base text-fg-muted">Signed in as <span className="font-medium text-fg">{account.displayName}</span></p>
-      <NotificationsSetting />
-      {route === 'connections' ? <Connections /> : <ActivityFeed events={events} error={error} />}
+      {section}
       {auth.error && <p role="alert" className="mt-4 text-center text-sm text-danger-text">{auth.error}</p>}
     </AppShell>
   );
