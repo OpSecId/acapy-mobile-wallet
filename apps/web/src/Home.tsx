@@ -2,6 +2,7 @@ import {AppShell, Button, type NavItem} from '@acapy-mobile-wallet/ui';
 import {Link2, Settings as SettingsIcon, Wallet} from 'lucide-react';
 import {ActivityFeed} from './ActivityFeed';
 import {Connections} from './Connections';
+import {NameWalletCard} from './NameWalletCard';
 import {Settings} from './Settings';
 import {useDeveloperTools} from './useDeveloperTools';
 import {useHashRoute} from './useHashRoute';
@@ -23,7 +24,7 @@ export function Home({account, auth}: {account: Account; auth: ReturnType<typeof
   const {events, error} = useWalletEvents();
   const [developerTools] = useDeveloperTools();
   const section = route === 'connections' ? <Connections /> :
-    route === 'settings' || (route === 'webhooks' && !developerTools) ? <Settings /> :
+    route === 'settings' || (route === 'webhooks' && !developerTools) ? <Settings displayName={account.displayName} /> :
       route === 'webhooks' ? <WebhookLog /> :
         <ActivityFeed events={events} error={error} />;
   return (
@@ -45,6 +46,7 @@ export function Home({account, auth}: {account: Account; auth: ReturnType<typeof
         </>
       }>
       <p className="mb-6 text-base text-fg-muted">Signed in as <span className="font-medium text-fg">{account.displayName}</span></p>
+      {auth.justRegistered && <NameWalletCard displayName={account.displayName} onDone={auth.dismissNamePrompt} />}
       {section}
       {auth.error && <p role="alert" className="mt-4 text-center text-sm text-danger-text">{auth.error}</p>}
     </AppShell>

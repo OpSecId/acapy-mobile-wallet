@@ -10,6 +10,7 @@ import {inTransaction, withSession, type Store} from '../store';
 import {
   CATEGORY, type AccountRecord, type CeremonyRecord, type PasskeyRecord, type SessionRecord, type TenantRecord
 } from './records';
+import {generateWalletName} from './names';
 import {newToken, tokenId} from './tokens';
 
 export interface AuthSettings {
@@ -41,6 +42,25 @@ export function authError(message: string, code = 'UNAUTHENTICATED'): GraphQLErr
 
 const now = () => new Date().toISOString();
 
+const MAX_NAME_LENGTH = 64;
+
+function checkName(displayName: string): string {
+  const name = displayName.trim();
+  if(name.length > MAX_NAME_LENGTH) {
+    throw authError(`The name must be at most ${MAX_NAME_LENGTH} characters.`, 'BAD_USER_INPUT');
+  }
+  return name;
+}
+
+/** What the browser needs to update a passkey's name in the user's passkey manager. */
+export interface PasskeyUserDetails {
+  rpId: string;
+  /** The WebAuthn user handle, base64url. */
+  userId: string;
+  name: string;
+  displayName: string;
+}
+
 /**
  * Passkey registration and sign-in, and server-side sessions. Only hashes of
  * cookie tokens are stored. Ceremonies are single-use and expire.
@@ -55,10 +75,7 @@ export class AuthService {
   /** Starts creating an account. Returns options for the browser and a ceremony token for a cookie. */
   async beginRegistration(displayName: string):
     Promise<{options: PublicKeyCredentialCreationOptionsJSON; ceremonyToken: string}> {
-    const name = displayName.trim() || 'Mobile Wallet user';
-    if(name.length > 64) {
-      throw authError('The name must be at most 64 characters.', 'BAD_USER_INPUT');
-    }
+    const name = checkName(displayName) || generateWalletName();
     const webauthnUserId = randomBytes(32);
     const options = await generateRegistrationOptions({
       rpName: this.settings.rpName,
@@ -152,7 +169,8 @@ export class AuthService {
       return accountEntry ? {passkey, account: accountEntry.value as unknown as AccountRecord} : undefined;
     });
     if(!found) {
-      throw failed();
+      // Deleted, or made for another wallet on this site: the user may want a new wallet.
+      throw authError('This passkey isn\'t registered with this wallet.', 'PASSKEY_NOT_REGISTERED');
     }
     const {passkey, account} = found;
     // The passkey must belong to the user handle the authenticator reports.
@@ -200,6 +218,28 @@ export class AuthService {
    * The account for a session cookie, or null. Extends the session's expiry
    * when it was last extended more than an hour ago.
    */
+  /** Renames an account. Returns the details the browser needs to rename its passkey too. */
+  async renameAccount(accountId: string, displayName: string):
+    Promise<{account: AccountRecord; passkey: PasskeyUserDetails}> {
+    const name = checkName(displayName);
+    if(!name) {
+      throw authError('The name cannot be empty.', 'BAD_USER_INPUT');
+    }
+    const account = await inTransaction(this.store, async session => {
+      const entry = await session.fetch({category: CATEGORY.account, name: accountId, forUpdate: true, isJson: true});
+      if(!entry) {
+        throw authError('Not signed in.');
+      }
+      const updated: AccountRecord = {...entry.value as unknown as AccountRecord, displayName: name};
+      await session.replace({category: CATEGORY.account, name: accountId, value: {...updated}});
+      return updated;
+    });
+    return {
+      account,
+      passkey: {rpId: this.settings.rpId, userId: account.webauthnUserId, name, displayName: name}
+    };
+  }
+
   async resolveSession(token: string | undefined): Promise<ResolvedSession | null> {
     if(!token) {
       return null;
