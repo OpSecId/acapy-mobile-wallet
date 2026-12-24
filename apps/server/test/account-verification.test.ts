@@ -1,14 +1,14 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
-import {normalizeEmail, normalizePhone} from '../src/verification/addresses';
-import {verificationConfig} from '../src/verification/config';
-import {createTwilioSender} from '../src/verification/senders';
+import {normalizeEmail, normalizePhone} from '../src/accountVerification/addresses';
+import {accountVerificationConfig} from '../src/accountVerification/config';
+import {createTwilioSender} from '../src/accountVerification/senders';
 import {createClient, lastCode, ORIGIN, RP_ID, startServer} from './support/harness';
 import {DOCS, register} from './support/flows';
 import {SoftAuthenticator} from './support/softAuthenticator';
 
 const ACCOUNT = 'id verified email { value verifiedAt } phone { value verifiedAt }';
 const ME = `query Me { me { ${ACCOUNT} } }`;
-const CHANNELS = 'query VerificationChannels { verificationChannels { email phone } }';
+const CHANNELS = 'query AccountVerificationChannels { accountVerificationChannels { email phone } }';
 const START_EMAIL = 'mutation StartEmail($email: String!) { startEmailVerification(email: $email) { sentTo expiresAt } }';
 const START_PHONE = 'mutation StartPhone($phone: String!) { startPhoneVerification(phone: $phone) { sentTo expiresAt } }';
 const CONFIRM_EMAIL = `mutation ConfirmEmail($code: String!) { confirmEmail(code: $code) { ${ACCOUNT} } }`;
@@ -155,7 +155,7 @@ describe('verifying an email address', () => {
   });
 
   test('a code that could not be sent leaves nothing to confirm', async () => {
-    const server = await setup({verification: {email: async () => {
+    const server = await setup({accountVerification: {email: async () => {
       throw new Error('SMTP down');
     }}});
     const client = await user(server);
@@ -206,8 +206,8 @@ describe('verifying a phone number', () => {
 describe('limits and availability', () => {
   test('codes are rate limited per account, per address, and texts for the whole server', async () => {
     const server = await setup({registration: {rateLimits: {
-      verificationCode: {limit: 3, windowMs: 60_000},
-      verificationTarget: {limit: 2, windowMs: 60_000},
+      accountVerificationCode: {limit: 3, windowMs: 60_000},
+      accountVerificationTarget: {limit: 2, windowMs: 60_000},
       sms: {limit: 1, windowMs: 60_000}
     }}});
     const alex = await user(server, 'Alex');
@@ -223,9 +223,9 @@ describe('limits and availability', () => {
   });
 
   test('without a sender, that kind is off and says so', async () => {
-    const server = await setup({verification: {}});
+    const server = await setup({accountVerification: {}});
     const client = await user(server);
-    expect((await client.call(CHANNELS)).data!.verificationChannels).toEqual({email: false, phone: false});
+    expect((await client.call(CHANNELS)).data!.accountVerificationChannels).toEqual({email: false, phone: false});
     expect(code(await client.call(START_PHONE, {phone: '+15550104477'}))).toMatchObject({
       message: 'This server cannot verify phone numbers.', extensions: {code: 'UNAVAILABLE'}
     });
@@ -233,7 +233,7 @@ describe('limits and availability', () => {
 
   test('channels list what is configured', async () => {
     const client = await user(await setup());
-    expect((await client.call(CHANNELS)).data!.verificationChannels).toEqual({email: true, phone: true});
+    expect((await client.call(CHANNELS)).data!.accountVerificationChannels).toEqual({email: true, phone: true});
   });
 });
 
@@ -259,15 +259,15 @@ describe('configuration', () => {
   const env = (values: Record<string, string>) => values;
 
   test('off unless set', () => {
-    expect(verificationConfig({}, 'https://wallet.example.org')).toEqual({email: null, sms: null});
+    expect(accountVerificationConfig({}, 'https://wallet.example.org')).toEqual({email: null, sms: null});
   });
 
   test('smtp and twilio need their settings', () => {
-    expect(() => verificationConfig(env({MOBILE_WALLET_EMAIL_TRANSPORT: 'smtp'}), 'https://wallet.example.org'))
+    expect(() => accountVerificationConfig(env({MOBILE_WALLET_EMAIL_TRANSPORT: 'smtp'}), 'https://wallet.example.org'))
       .toThrow(/MOBILE_WALLET_SMTP_URL/);
-    expect(() => verificationConfig(env({MOBILE_WALLET_SMS_PROVIDER: 'twilio', MOBILE_WALLET_TWILIO_ACCOUNT_SID: 'AC1'}),
+    expect(() => accountVerificationConfig(env({MOBILE_WALLET_SMS_PROVIDER: 'twilio', MOBILE_WALLET_TWILIO_ACCOUNT_SID: 'AC1'}),
       'https://wallet.example.org')).toThrow(/MOBILE_WALLET_TWILIO_AUTH_TOKEN/);
-    expect(verificationConfig(env({
+    expect(accountVerificationConfig(env({
       MOBILE_WALLET_EMAIL_TRANSPORT: 'smtp', MOBILE_WALLET_SMTP_URL: 'smtps://u:p@smtp.example.org',
       MOBILE_WALLET_EMAIL_FROM: 'Wallet <no-reply@example.org>', MOBILE_WALLET_SMS_PROVIDER: 'twilio',
       MOBILE_WALLET_TWILIO_ACCOUNT_SID: 'AC1', MOBILE_WALLET_TWILIO_AUTH_TOKEN: 't', MOBILE_WALLET_TWILIO_FROM: '+15550100000'
@@ -275,14 +275,14 @@ describe('configuration', () => {
   });
 
   test('the log transports work only for a localhost origin', () => {
-    expect(verificationConfig(env({MOBILE_WALLET_EMAIL_TRANSPORT: 'log', MOBILE_WALLET_SMS_PROVIDER: 'log'}),
+    expect(accountVerificationConfig(env({MOBILE_WALLET_EMAIL_TRANSPORT: 'log', MOBILE_WALLET_SMS_PROVIDER: 'log'}),
       'http://localhost:5173')).toEqual({email: {transport: 'log'}, sms: {provider: 'log'}});
-    expect(() => verificationConfig(env({MOBILE_WALLET_SMS_PROVIDER: 'log'}), 'https://wallet.example.org'))
+    expect(() => accountVerificationConfig(env({MOBILE_WALLET_SMS_PROVIDER: 'log'}), 'https://wallet.example.org'))
       .toThrow(/development only/);
   });
 
   test('unknown values are refused', () => {
-    expect(() => verificationConfig(env({MOBILE_WALLET_EMAIL_TRANSPORT: 'sendgrid'}), 'http://localhost:5173'))
+    expect(() => accountVerificationConfig(env({MOBILE_WALLET_EMAIL_TRANSPORT: 'sendgrid'}), 'http://localhost:5173'))
       .toThrow(/smtp or log/);
   });
 });

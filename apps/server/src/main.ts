@@ -5,7 +5,7 @@ import {createApp} from './app';
 import {loadConfig} from './config';
 import {createLogger, errorMessage, type Logger} from './log';
 import {openStore} from './store';
-import {createVerificationSenders} from './verification/config';
+import {createAccountVerificationSenders} from './accountVerification/config';
 
 function loadManifest(path: string, log: Logger): Record<string, string> {
   try {
@@ -29,7 +29,8 @@ const {handler, sender} = createApp({
   persistedDocuments, store, auth: config.auth, acapy: config.acapy, webhooks: config.webhooks, push: config.push,
   secureCookies: config.secureCookies, logger, registration: config.registration,
   shortLinks: config.shortLinks, links: config.links,
-  verification: createVerificationSenders(config.verification, logger.child({module: 'verification'}))
+  accountVerification: createAccountVerificationSenders(
+    config.accountVerification, logger.child({module: 'account-verification'}))
 });
 
 // Messages still pending when the server last stopped.
@@ -46,8 +47,8 @@ createServer(handler).listen(config.port, config.host, () => {
     passkeyOrigin: config.auth.origin,
     registration: config.registration.mode,
     agent: config.acapy.adminUrl,
-    verification: {
-      email: config.verification.email?.transport ?? 'off', sms: config.verification.sms?.provider ?? 'off'
+    accountVerification: {
+      email: config.accountVerification.email?.transport ?? 'off', sms: config.accountVerification.sms?.provider ?? 'off'
     }
   }, 'ACA-Py Mobile Wallet server listening');
 });

@@ -12,7 +12,7 @@ export const CATEGORY = {
   conversation: 'conversation',
   shortLink: 'short_link',
   contact: 'contact',
-  verification: 'verification',
+  accountVerification: 'account_verification',
   verifiedAddress: 'verified_address'
 } as const;
 

@@ -4,7 +4,7 @@ import {CheckCircle2, Mail, Smartphone} from 'lucide-react';
 import {useState, type FormEvent, type ReactNode} from 'react';
 import {
   ConfirmEmailMutation, ConfirmPhoneMutation, MeQuery, RemoveEmailMutation, RemovePhoneMutation,
-  StartEmailVerificationMutation, StartPhoneVerificationMutation, VerificationChannelsQuery
+  StartEmailVerificationMutation, StartPhoneVerificationMutation, AccountVerificationChannelsQuery
 } from './operations';
 
 type Kind = 'email' | 'phone';
@@ -32,9 +32,9 @@ const TEXT: Record<Kind, {
  */
 export function VerifyAccountSetting() {
   const {data: me} = useQuery(MeQuery);
-  const {data: channels} = useQuery(VerificationChannelsQuery);
+  const {data: channels} = useQuery(AccountVerificationChannelsQuery);
   const account = me?.me;
-  if(!account || !channels || (!channels.verificationChannels.email && !channels.verificationChannels.phone)) {
+  if(!account || !channels || (!channels.accountVerificationChannels.email && !channels.accountVerificationChannels.phone)) {
     return null;
   }
   return (
@@ -48,9 +48,9 @@ export function VerifyAccountSetting() {
       <p className="text-sm text-fg-muted">
         A verified email address or phone number confirms the account is yours.
       </p>
-      {channels.verificationChannels.email &&
+      {channels.accountVerificationChannels.email &&
         <VerifyRow kind="email" icon={<Mail size={20} />} value={account.email?.value ?? null} />}
-      {channels.verificationChannels.phone &&
+      {channels.accountVerificationChannels.phone &&
         <VerifyRow kind="phone" icon={<Smartphone size={20} />} value={account.phone?.value ?? null} />}
     </section>
   );

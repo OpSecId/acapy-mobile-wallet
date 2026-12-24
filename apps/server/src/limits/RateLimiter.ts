@@ -21,9 +21,9 @@ export interface RateLimitSettings {
   /** Creating invitations, per wallet. */
   createInvitation: RateRule;
   /** Verification codes sent, per account. */
-  verificationCode: RateRule;
+  accountVerificationCode: RateRule;
   /** Verification codes sent, per email address or phone number. */
-  verificationTarget: RateRule;
+  accountVerificationTarget: RateRule;
   /** Text messages sent by the whole server: they cost money. */
   sms: RateRule;
 }
@@ -38,8 +38,8 @@ export const DEFAULT_RATE_LIMITS: RateLimitSettings = {
   newWallet: {limit: 100, windowMs: HOUR},
   shortLink: {limit: 60, windowMs: MINUTE},
   createInvitation: {limit: 30, windowMs: 10 * MINUTE},
-  verificationCode: {limit: 5, windowMs: HOUR},
-  verificationTarget: {limit: 3, windowMs: HOUR},
+  accountVerificationCode: {limit: 5, windowMs: HOUR},
+  accountVerificationTarget: {limit: 3, windowMs: HOUR},
   sms: {limit: 100, windowMs: HOUR}
 };
 

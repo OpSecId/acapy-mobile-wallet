@@ -25,8 +25,8 @@ import {Notifier} from './notifications/Notifier';
 import {PushService, type PushSettings} from './push/PushService';
 import {schema, type Context, type CookieSettings, type TenantApi} from './schema';
 import type {Store} from './store';
-import type {EmailSender, SmsSender} from './verification/senders';
-import {VerificationService} from './verification/VerificationService';
+import type {EmailSender, SmsSender} from './accountVerification/senders';
+import {AccountVerificationService} from './accountVerification/AccountVerificationService';
 import {WebhookDispatcher} from './webhooks/WebhookDispatcher';
 import {WebhookLog, type WebhookLogSettings} from './webhooks/WebhookLog';
 
@@ -71,7 +71,7 @@ export interface AppOptions {
    */
   links?: {allowLocalhost?: boolean; fetcher?: PublicFetcher};
   /** How codes reach the email addresses and phone numbers that verify accounts. Without a sender, that kind is off. */
-  verification?: {email?: EmailSender; sms?: SmsSender; codeTtlMs?: number};
+  accountVerification?: {email?: EmailSender; sms?: SmsSender; codeTtlMs?: number};
   /** Who can create a wallet, and the rate limits on creating wallets and signing in. */
   registration?: {
     /** Defaults to open. */
@@ -104,7 +104,7 @@ const WEBHOOK_PATH = /^\/webhooks\/topic\/([a-z0-9_-]+)\/?$/;
 export function createApp({
   persistedDocuments, store, auth: authSettings, acapy: acapySettings, webhooks, push: pushSettings, secureCookies,
   logger = silentLogger(), webhookLog: webhookLogSettings, registration = {}, messageSender: messageSenderSettings,
-  shortLinks: shortLinkSettings = {}, links = {}, verification: verificationSettings = {}
+  shortLinks: shortLinkSettings = {}, links = {}, accountVerification: accountVerificationSettings = {}
 }: AppOptions) {
   const acapy = new AcapyAdmin({
     adminUrl: acapySettings.adminUrl, apiKey: acapySettings.adminApiKey, fetch: acapySettings.fetch
@@ -130,13 +130,14 @@ export function createApp({
   const fetcher = links.fetcher ?? createPublicFetcher({allowLocalhost: links.allowLocalhost});
   const messages = new MessageStore(store);
   const contacts = new ContactStore(store);
-  const verification = new VerificationService(store, limiter, logger.child({module: 'verification'}), {
-    ...verificationSettings,
-    // Its own key, derived from the master secret like the VAPID keys.
-    secret: Buffer.from(hkdfSync('sha256', webhooks.secret, '', 'acapy-mobile-wallet/verification', 32))
-      .toString('base64url'),
-    appName: authSettings.rpName
-  });
+  const accountVerification = new AccountVerificationService(store, limiter,
+    logger.child({module: 'account-verification'}), {
+      ...accountVerificationSettings,
+      // Its own key, derived from the master secret like the VAPID keys.
+      secret: Buffer.from(hkdfSync('sha256', webhooks.secret, '', 'acapy-mobile-wallet/account-verification', 32))
+        .toString('base64url'),
+      appName: authSettings.rpName
+    });
   const sender = new MessageSender({
     messages, tenants, events, logger: logger.child({module: 'messages'})
   }, messageSenderSettings);
@@ -196,7 +197,7 @@ export function createApp({
         shortLinks,
         fetcher,
         contacts,
-        verification
+        accountVerification
       };
     },
     plugins: [
@@ -257,7 +258,7 @@ export function createApp({
   }
 
   return {handler, auth, tenants, events, push, dispatcher, webhookLog, invites, limiter, messages, sender, shortLinks, contacts,
-    verification};
+    accountVerification};
 }
 
 export type App = ReturnType<typeof createApp>;

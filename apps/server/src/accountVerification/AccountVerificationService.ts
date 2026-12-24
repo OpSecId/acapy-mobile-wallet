@@ -31,7 +31,7 @@ interface AddressClaim {
   kind: VerificationKind;
 }
 
-export interface VerificationSettings {
+export interface AccountVerificationSettings {
   /** Keys the code and address hashes. */
   secret: string;
   /** The app's name, in messages. */
@@ -49,7 +49,7 @@ const userError = (message: string, code = 'BAD_USER_INPUT') => new GraphQLError
 const NOUN: Record<VerificationKind, string> = {email: 'email address', phone: 'phone number'};
 
 /** Confirms an account holder's email address and phone number with codes. */
-export class VerificationService {
+export class AccountVerificationService {
   private readonly codeTtlMs: number;
   private readonly maxAttempts: number;
 
@@ -57,7 +57,7 @@ export class VerificationService {
     private readonly store: Store,
     private readonly limiter: RateLimiter,
     private readonly logger: Logger,
-    private readonly settings: VerificationSettings
+    private readonly settings: AccountVerificationSettings
   ) {
     this.codeTtlMs = settings.codeTtlMs ?? 10 * 60 * 1000;
     this.maxAttempts = settings.maxAttempts ?? 5;
@@ -86,8 +86,8 @@ export class VerificationService {
     if(account[kind]?.value === value) {
       throw userError(`This ${NOUN[kind]} is already verified.`);
     }
-    this.limiter.enforce('verificationCode', account.id);
-    this.limiter.enforce('verificationTarget', this.hash(`target:${kind}:${value}`));
+    this.limiter.enforce('accountVerificationCode', account.id);
+    this.limiter.enforce('accountVerificationTarget', this.hash(`target:${kind}:${value}`));
     if(kind === 'phone') {
       this.limiter.enforce('sms', SERVER_WIDE);
     }
@@ -99,8 +99,8 @@ export class VerificationService {
     };
     const name = pendingName(account.id, kind);
     await inTransaction(this.store, async session => {
-      const existing = await session.fetch({category: CATEGORY.verification, name, forUpdate: true});
-      const entry = {category: CATEGORY.verification, name, value: {...pending}, expiryMs: this.codeTtlMs};
+      const existing = await session.fetch({category: CATEGORY.accountVerification, name, forUpdate: true});
+      const entry = {category: CATEGORY.accountVerification, name, value: {...pending}, expiryMs: this.codeTtlMs};
       await (existing ? session.replace(entry) : session.insert(entry));
     });
 
@@ -119,7 +119,7 @@ export class VerificationService {
     const code = input.replace(/\s/g, '');
     const name = pendingName(accountId, kind);
     const result = await inTransaction(this.store, async session => {
-      const entry = await session.fetch({category: CATEGORY.verification, name, forUpdate: true, isJson: true});
+      const entry = await session.fetch({category: CATEGORY.accountVerification, name, forUpdate: true, isJson: true});
       const pending = entry?.value as unknown as PendingVerification | undefined;
       if(!pending || Date.parse(pending.expiresAt) <= Date.now()) {
         return {error: 'This code has expired. Ask for a new one.'};
@@ -127,16 +127,16 @@ export class VerificationService {
       if(!this.matches(pending.codeHash, this.codeHash(accountId, kind, code))) {
         const attempts = pending.attempts + 1;
         if(attempts >= this.maxAttempts) {
-          await session.remove({category: CATEGORY.verification, name});
+          await session.remove({category: CATEGORY.accountVerification, name});
           return {error: 'Too many wrong codes. Ask for a new one.'};
         }
         await session.replace({
-          category: CATEGORY.verification, name, value: {...pending, attempts},
+          category: CATEGORY.accountVerification, name, value: {...pending, attempts},
           expiryMs: Math.max(1, Date.parse(pending.expiresAt) - Date.now())
         });
         return {error: 'That code is not right. Check it and try again.'};
       }
-      await session.remove({category: CATEGORY.verification, name});
+      await session.remove({category: CATEGORY.accountVerification, name});
 
       const claimName = this.claimName(kind, pending.value);
       const claim = await session.fetch({category: CATEGORY.verifiedAddress, name: claimName, isJson: true});
@@ -212,8 +212,8 @@ export class VerificationService {
 
   private async removePending(name: string): Promise<void> {
     await inTransaction(this.store, async session => {
-      if(await session.fetch({category: CATEGORY.verification, name})) {
-        await session.remove({category: CATEGORY.verification, name});
+      if(await session.fetch({category: CATEGORY.accountVerification, name})) {
+        await session.remove({category: CATEGORY.accountVerification, name});
       }
     });
   }

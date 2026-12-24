@@ -23,8 +23,8 @@ import {
   MAX_MESSAGE_LENGTH, type ConversationRecord, type MessageRecord, type MessageStore
 } from './messages/MessageStore';
 import {PushSubscriptionError, type PushService} from './push/PushService';
-import type {VerificationKind} from './verification/addresses';
-import type {VerificationService} from './verification/VerificationService';
+import type {VerificationKind} from './accountVerification/addresses';
+import type {AccountVerificationService} from './accountVerification/AccountVerificationService';
 import type {TopicRegistration, WebhookDispatcher} from './webhooks/WebhookDispatcher';
 import type {WebhookLog, WebhookLogEntry, WebhookOutcome} from './webhooks/WebhookLog';
 
@@ -66,7 +66,7 @@ export interface Context {
   /** Opens links users scan or paste, keeping to public https addresses. */
   fetcher: PublicFetcher;
   contacts: ContactStore;
-  verification: VerificationService;
+  accountVerification: AccountVerificationService;
 }
 
 // Each request reads the wallet's contact details once, however many connections it shows.
@@ -134,7 +134,7 @@ const AccountRef = builder.objectRef<AccountRecord>('Account').implement({
   })
 });
 
-const VerificationChannelsRef = builder.objectRef<Record<VerificationKind, boolean>>('VerificationChannels').implement({
+const AccountVerificationChannelsRef = builder.objectRef<Record<VerificationKind, boolean>>('AccountVerificationChannels').implement({
   description: 'What this server can send verification codes to.',
   fields: t => ({
     email: t.exposeBoolean('email'),
@@ -142,7 +142,7 @@ const VerificationChannelsRef = builder.objectRef<Record<VerificationKind, boole
   })
 });
 
-const VerificationStartedRef = builder.objectRef<{value: string; expiresAt: string}>('VerificationStarted').implement({
+const AccountVerificationStartedRef = builder.objectRef<{value: string; expiresAt: string}>('AccountVerificationStarted').implement({
   description: 'A code is on its way.',
   fields: t => ({
     sentTo: t.exposeString('value', {description: 'The address or number, as the server reads it.'}),
@@ -403,10 +403,10 @@ builder.queryType({
       description: 'The signed-in account, or null when signed out.',
       resolve: (_root, _args, {account}) => account
     }),
-    verificationChannels: t.field({
-      type: VerificationChannelsRef,
+    accountVerificationChannels: t.field({
+      type: AccountVerificationChannelsRef,
       description: 'What this server can send verification codes to.',
-      resolve: (_root, _args, {verification}) => verification.channels
+      resolve: (_root, _args, {accountVerification}) => accountVerification.channels
     }),
     registrationMode: t.field({
       type: RegistrationModeRef,
@@ -499,38 +499,38 @@ builder.mutationType({
       }
     }),
     startEmailVerification: t.field({
-      type: VerificationStartedRef,
+      type: AccountVerificationStartedRef,
       description: 'Sends a code to an email address, to verify the account. Rate limited.',
       args: {email: t.arg.string({required: true})},
-      resolve: (_root, {email}, ctx) => ctx.verification.start(requireAccount(ctx), 'email', email)
+      resolve: (_root, {email}, ctx) => ctx.accountVerification.start(requireAccount(ctx), 'email', email)
     }),
     startPhoneVerification: t.field({
-      type: VerificationStartedRef,
+      type: AccountVerificationStartedRef,
       description: 'Texts a code to a phone number in international form, to verify the account. Rate limited.',
       args: {phone: t.arg.string({required: true})},
-      resolve: (_root, {phone}, ctx) => ctx.verification.start(requireAccount(ctx), 'phone', phone)
+      resolve: (_root, {phone}, ctx) => ctx.accountVerification.start(requireAccount(ctx), 'phone', phone)
     }),
     confirmEmail: t.field({
       type: AccountRef,
       description: 'Checks the code sent by startEmailVerification and saves the address. Five tries per code.',
       args: {code: t.arg.string({required: true})},
-      resolve: (_root, {code}, ctx) => ctx.verification.confirm(requireAccount(ctx).id, 'email', code)
+      resolve: (_root, {code}, ctx) => ctx.accountVerification.confirm(requireAccount(ctx).id, 'email', code)
     }),
     confirmPhone: t.field({
       type: AccountRef,
       description: 'Checks the code sent by startPhoneVerification and saves the number. Five tries per code.',
       args: {code: t.arg.string({required: true})},
-      resolve: (_root, {code}, ctx) => ctx.verification.confirm(requireAccount(ctx).id, 'phone', code)
+      resolve: (_root, {code}, ctx) => ctx.accountVerification.confirm(requireAccount(ctx).id, 'phone', code)
     }),
     removeEmail: t.field({
       type: AccountRef,
       description: 'Takes the verified email address off the account.',
-      resolve: (_root, _args, ctx) => ctx.verification.remove(requireAccount(ctx).id, 'email')
+      resolve: (_root, _args, ctx) => ctx.accountVerification.remove(requireAccount(ctx).id, 'email')
     }),
     removePhone: t.field({
       type: AccountRef,
       description: 'Takes the verified phone number off the account.',
-      resolve: (_root, _args, ctx) => ctx.verification.remove(requireAccount(ctx).id, 'phone')
+      resolve: (_root, _args, ctx) => ctx.accountVerification.remove(requireAccount(ctx).id, 'phone')
     }),
     beginRegistration: t.field({
       type: 'JSON',

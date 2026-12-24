@@ -57,8 +57,8 @@ describe('rate limiter', () => {
     newWallet: {limit: 1, windowMs: 120_000},
     shortLink: {limit: 1, windowMs: 1000},
     createInvitation: {limit: 1, windowMs: 1000},
-    verificationCode: {limit: 1, windowMs: 1000},
-    verificationTarget: {limit: 1, windowMs: 1000},
+    accountVerificationCode: {limit: 1, windowMs: 1000},
+    accountVerificationTarget: {limit: 1, windowMs: 1000},
     sms: {limit: 1, windowMs: 1000}
   };
 

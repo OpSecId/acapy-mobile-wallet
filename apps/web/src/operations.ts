@@ -19,9 +19,9 @@ export const MeQuery = graphql(`
   }
 `);
 
-export const VerificationChannelsQuery = graphql(`
-  query VerificationChannels {
-    verificationChannels {
+export const AccountVerificationChannelsQuery = graphql(`
+  query AccountVerificationChannels {
+    accountVerificationChannels {
       email
       phone
     }
