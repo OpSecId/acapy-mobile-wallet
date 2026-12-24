@@ -17,10 +17,11 @@ import {describe, expect, test} from 'vitest';
 import {createApolloClient} from '../src/apollo';
 import manifest from '../src/gql/persisted-documents.json';
 import {
-  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, CreateInvitationMutation,
-  FinishRegistrationMutation,
-  FinishSignInMutation, MeQuery, RenameAccountMutation, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
+  BeginRegistrationMutation, BeginSignInMutation, ClearWebhookLogMutation, ConnectionsQuery, ConversationsQuery,
+  CreateInvitationMutation, FinishRegistrationMutation, FinishSignInMutation, MarkConversationReadMutation, MeQuery,
+  MessagesQuery, RenameAccountMutation, SendMessageMutation, SignOutMutation, WebhookLogQuery, WebhookTopicsQuery
 } from '../src/operations';
+import {toContacts} from '../src/contacts';
 
 const ORIGIN = 'http://localhost:5173';
 
@@ -32,11 +33,12 @@ interface SentRequest {
 
 async function setup() {
   const store = await openStore({uri: 'sqlite://:memory:', key: generateStoreKey()});
+  const acapy = createFakeAcapy();
   const app = createApp({
     persistedDocuments: manifest,
     store,
     auth: {rpId: 'localhost', rpName: 'Test', origin: ORIGIN, sessionTtlMs: 60_000, ceremonyTtlMs: 60_000},
-    acapy: {adminUrl: FAKE_ADMIN_URL, adminApiKey: FAKE_ADMIN_KEY, walletLabel: 'Test', fetch: createFakeAcapy().fetch},
+    acapy: {adminUrl: FAKE_ADMIN_URL, adminApiKey: FAKE_ADMIN_KEY, walletLabel: 'Test', fetch: acapy.fetch},
     webhooks: {secret: 'test-webhook-secret', baseUrl: 'http://wallet.test'},
     push: {publicKey: 'test-public-key', privateKey: 'test-private-key', subject: 'mailto:test@example.org'},
     secureCookies: false,
@@ -62,7 +64,7 @@ async function setup() {
   };
   const {handler} = app;
   const client = createApolloClient({uri: 'http://localhost/graphql', fetch: browserFetch});
-  return {client, sent, app, handler, close: () => store.close()};
+  return {client, sent, app, acapy, handler, close: () => store.close()};
 }
 
 describe('passkeys through Apollo Client', () => {
@@ -160,6 +162,57 @@ describe('account names through Apollo Client', () => {
       userId: authenticator.credentials[0]!.userHandle, name: 'Alex', displayName: 'Alex'});
     // The account is normalized by id, so Me shows the new name without a refetch.
     expect((await client.query({query: MeQuery, fetchPolicy: 'cache-only'})).data?.me?.displayName).toBe('Alex');
+    await close();
+  });
+});
+
+describe('messages through Apollo Client', () => {
+  test('receive, page, send and mark read, as the chat screen does', async () => {
+    const {client, app, acapy, handler, close} = await setup();
+    const authenticator = new SoftAuthenticator(ORIGIN, 'localhost');
+    const beginReg = await client.mutate({mutation: BeginRegistrationMutation, variables: {displayName: 'Alex'}});
+    const created = await client.mutate({mutation: FinishRegistrationMutation,
+      variables: {response: authenticator.register(beginReg.data!.beginRegistration as PublicKeyCredentialCreationOptionsJSON)}});
+    const {walletId} = (await app.tenants.forAccount(created.data!.finishRegistration.id))!;
+    const wallet = acapy.wallets.get(walletId)!;
+    wallet.connections.set('c-1', {connection_id: 'c-1', state: 'active', their_label: 'City Library'});
+
+    for(const [id, content] of [['m-1', 'Your card is ready.'], ['m-2', 'Collect it at the front desk.']]) {
+      await handler(new Request('http://localhost/webhooks/topic/basicmessages/', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json', 'x-wallet-id': walletId,
+          'x-api-key': createHmac('sha256', 'test-webhook-secret').update(walletId).digest('base64url')
+        },
+        body: JSON.stringify({connection_id: 'c-1', message_id: id, content, state: 'received'})
+      }));
+      await app.dispatcher.drain();
+    }
+
+    const contacts = async () => toContacts(
+      (await client.query({query: ConnectionsQuery, fetchPolicy: 'network-only'})).data!.connections,
+      (await client.query({query: ConversationsQuery, fetchPolicy: 'network-only'})).data!.conversations);
+    expect(await contacts()).toMatchObject([{
+      id: 'c-1', name: 'City Library', unreadCount: 2, lastMessage: {preview: 'Collect it at the front desk.'}
+    }]);
+
+    const newest = await client.query({query: MessagesQuery, variables: {connectionId: 'c-1', limit: 1}});
+    expect(newest.data!.messages.map(m => m.content)).toEqual(['Collect it at the front desk.']);
+    const older = await client.query({query: MessagesQuery,
+      variables: {connectionId: 'c-1', limit: 1, before: newest.data!.messages[0]!.id}});
+    expect(older.data!.messages.map(m => m.content)).toEqual(['Your card is ready.']);
+
+    const sent = await client.mutate({mutation: SendMessageMutation, variables: {connectionId: 'c-1', content: 'Thanks!'}});
+    expect(sent.data!.sendMessage).toMatchObject({direction: 'SENT', status: 'PENDING'});
+    await app.sender.drain();
+    expect(wallet.sent).toEqual([{connectionId: 'c-1', content: 'Thanks!'}]);
+    const latest = await client.query({query: MessagesQuery, variables: {connectionId: 'c-1', limit: 50},
+      fetchPolicy: 'network-only'});
+    expect(latest.data!.messages[0]).toMatchObject({content: 'Thanks!', status: 'SENT'});
+
+    await client.mutate({mutation: MarkConversationReadMutation, variables: {connectionId: 'c-1'}});
+    expect(await contacts()).toMatchObject([{unreadCount: 0, lastMessage: {direction: 'SENT', preview: 'Thanks!'}}]);
+    app.sender.stop();
     await close();
   });
 });

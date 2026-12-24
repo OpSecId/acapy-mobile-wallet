@@ -1,8 +1,9 @@
-import {useMutation, useQuery} from '@apollo/client/react';
+import {useMutation} from '@apollo/client/react';
 import {Button, Sheet, Skeleton, toasts} from '@acapy-mobile-wallet/ui';
 import {CheckCircle2, Copy, RefreshCw, Share2} from 'lucide-react';
 import {useEffect, useRef} from 'react';
-import {ConnectionsQuery, CreateInvitationMutation} from './operations';
+import {useContacts} from './contacts';
+import {CreateInvitationMutation} from './operations';
 import {QrImage} from './QrImage';
 
 const canShare = () => typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -15,8 +16,8 @@ export function ShowCodeSheet({onClose}: {onClose: () => void}) {
   const [create, {data, loading, error}] = useMutation(CreateInvitationMutation);
   const code = data?.createInvitation;
   // Connections refresh with the wallet's events; find the one this code made.
-  const {data: connections} = useQuery(ConnectionsQuery);
-  const connection = code && connections?.connections.find(c => c.invitationId === code.invitationId);
+  const {contacts} = useContacts();
+  const contact = code && contacts?.find(c => c.invitationId === code.invitationId);
 
   // One invitation per opening, even when React runs effects twice in development.
   const started = useRef(false);
@@ -47,11 +48,11 @@ export function ShowCodeSheet({onClose}: {onClose: () => void}) {
   return (
     <Sheet title="My code" isOpen onOpenChange={open => !open && onClose()} isDismissable>
       <div className="flex flex-col items-center gap-4">
-        {connection ? (
+        {contact ? (
           <div role="status" className="flex flex-col items-center gap-2 py-6 text-center">
             <CheckCircle2 size={40} className="text-success-text" aria-hidden="true" />
             <p className="text-base font-medium text-fg">
-              {connection.state === 'ACTIVE' ? 'Connected to' : 'Connecting to'} {connection.label ?? 'a new contact'}
+              {contact.state === 'ACTIVE' ? 'Connected to' : 'Connecting to'} {contact.name}
             </p>
           </div>
         ) : code ? (
@@ -70,15 +71,15 @@ export function ShowCodeSheet({onClose}: {onClose: () => void}) {
         )}
 
         <div className="flex w-full flex-col gap-2 sm:flex-row-reverse">
-          {code && !connection && canShare() && (
+          {code && !contact && canShare() && (
             <Button onPress={() => void share(code.url)}><Share2 size={18} aria-hidden="true" />Share</Button>
           )}
-          {code && !connection && (
+          {code && !contact && (
             <Button variant="secondary" onPress={() => void copy(code.url)}>
               <Copy size={18} aria-hidden="true" />Copy link
             </Button>
           )}
-          {(connection || error || code) && (
+          {(contact || error || code) && (
             <Button variant="secondary" isPending={loading} onPress={() => void create().catch(() => {})}>
               <RefreshCw size={18} aria-hidden="true" />New code
             </Button>

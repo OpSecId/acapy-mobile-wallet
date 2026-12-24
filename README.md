@@ -180,6 +180,13 @@ Messages to a deleted connection fail at once. "Sent" means handed to the
 agent: basic messages have no delivery receipt. The queue lives in memory in
 one server process and picks up pending messages at startup.
 
+In the web app, Connections lists contacts by latest activity, with the last
+message and an unread count (also on the Connections tab). A contact opens
+their page (`#/connections/<id>`): the conversation, a box to write, and
+their details behind the info button. Screens read contacts through one
+model, `apps/web/src/contacts.ts`, where contact details the user manages
+later belong.
+
 ## Logging and the webhook log
 
 The server logs structured JSON with pino (readable lines under `pnpm dev`).

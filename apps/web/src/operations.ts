@@ -174,3 +174,60 @@ export const RenameAccountMutation = graphql(`
     }
   }
 `);
+
+export const ConversationsQuery = graphql(`
+  query Conversations {
+    conversations {
+      connectionId
+      preview
+      lastMessageId
+      lastDirection
+      lastStatus
+      lastMessageAt
+      unreadCount
+    }
+  }
+`);
+
+export const MessagesQuery = graphql(`
+  query Messages($connectionId: ID!, $limit: Int, $before: ID) {
+    messages(connectionId: $connectionId, limit: $limit, before: $before) {
+      id
+      connectionId
+      direction
+      content
+      status
+      createdAt
+      sentAt
+    }
+  }
+`);
+
+export const SendMessageMutation = graphql(`
+  mutation SendMessage($connectionId: ID!, $content: String!) {
+    sendMessage(connectionId: $connectionId, content: $content) {
+      id
+      connectionId
+      direction
+      content
+      status
+      createdAt
+      sentAt
+    }
+  }
+`);
+
+export const RetryMessageMutation = graphql(`
+  mutation RetryMessage($id: ID!) {
+    retryMessage(id: $id) {
+      id
+      status
+    }
+  }
+`);
+
+export const MarkConversationReadMutation = graphql(`
+  mutation MarkConversationRead($connectionId: ID!) {
+    markConversationRead(connectionId: $connectionId)
+  }
+`);
